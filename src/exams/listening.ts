@@ -17,7 +17,7 @@ function normalized(text: string): string {
 }
 
 function questionRange(text: string): QuestionRange | undefined {
-  const match = text.match(/(?:回答|作答)\s*第?\s*(\d{1,3})(?:\s*[至到\-~、,]\s*第?\s*(\d{1,3}))?\s*(?:个小|小)?题/);
+  const match = text.match(/(?:回答|作答|\((?=\s*第))\s*第?\s*(\d{1,3})(?:\s*[至到\-~、,]\s*第?\s*(\d{1,3}))?\s*(?:个小|小)?题/);
   if (!match) return undefined;
   return { start: Number(match[1]), end: Number(match[2] ?? match[1]) };
 }
@@ -126,9 +126,9 @@ export function groupListeningQuestions(
     if (!nearby.length) continue;
     for (const question of nearby) question.endBlock = Math.min(question.endBlock, nextStart);
 
-    const first = nearby[0];
+    const materialEndBlock = nearby[0]?.startBlock ?? nextStart;
     if (!marker.label) {
-      addGroup(nearby, marker.index, first.startBlock);
+      addGroup(nearby, marker.index, materialEndBlock);
       continue;
     }
 
@@ -138,7 +138,16 @@ export function groupListeningQuestions(
           return originalNumber >= marker.start && originalNumber <= marker.end;
         })
       : nearby;
-    addGroup(members, marker.index, first.startBlock, marker.label);
+    if (hasRange(marker) && members.length === 0) {
+      reviewItems.push({
+        id: `${sourceId}:listening:unmatched-range:${marker.index}`,
+        sourceId,
+        startBlock: marker.index,
+        endBlock: materialEndBlock,
+        reason: '听力材料标记的题号范围未匹配到小题',
+      });
+    }
+    addGroup(members, marker.index, materialEndBlock, marker.label);
 
     const unclaimed = nearby.filter((question) => !members.includes(question));
     if (unclaimed.length) addGroup(unclaimed, unclaimed[0].startBlock, unclaimed[0].startBlock);

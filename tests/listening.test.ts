@@ -150,4 +150,40 @@ describe('listening groups', () => {
     expect(result.questions[1].endBlock).toBe(5);
     expect(result.reviewItems.map(({ reason }) => reason)).toContain('听力题组题号范围冲突');
   });
+
+  test('uses a parenthesized range to keep a following question outside the group', () => {
+    const label = '听下面一段对话（第6至7题）';
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, label),
+      block(2, '6. First question'),
+      block(3, '7. Second question'),
+      block(4, '8. Third question'),
+    ]);
+    const result = groupListeningQuestions(exam, [
+      question('q6', '6', 2, 3),
+      question('q7', '7', 3, 4),
+      question('q8', '8', 4, 5),
+    ]);
+    expect(detectListeningGroupMarker(label)).toMatchObject({ start: 6, end: 7 });
+    expect(result.groups[0]).toMatchObject({ originalLabel: label, questionIds: ['q6', 'q7'] });
+    expect(result.groups[1].questionIds).toEqual(['q8']);
+  });
+
+  test('preserves the full material span for review when a range has no matching questions', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '听下面一段对话，回答第6至7题'),
+      block(2, 'Additional material'),
+      block(3, '8. Unmatched question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q8', '8', 3, 4)]);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q8']]);
+    expect(result.groups[0].materialStartBlock).toBe(3);
+    expect(result.reviewItems).toContainEqual(expect.objectContaining({
+      startBlock: 1,
+      endBlock: 3,
+      reason: '听力材料标记的题号范围未匹配到小题',
+    }));
+  });
 });
