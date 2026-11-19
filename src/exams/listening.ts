@@ -123,7 +123,6 @@ export function groupListeningQuestions(
   for (const [index, marker] of starts.entries()) {
     const nextStart = starts[index + 1]?.index ?? lastQuestion.endBlock;
     const nearby = listening.filter((question) => question.startBlock >= marker.index && question.startBlock < nextStart);
-    if (!nearby.length) continue;
     for (const question of nearby) question.endBlock = Math.min(question.endBlock, nextStart);
 
     const materialEndBlock = nearby[0]?.startBlock ?? nextStart;

@@ -186,4 +186,22 @@ describe('listening groups', () => {
       reason: '听力材料标记的题号范围未匹配到小题',
     }));
   });
+
+  test('preserves unmatched material up to the next prompt when no questions intervene', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '听下面一段对话，回答第1至2题'),
+      block(2, 'Additional material'),
+      block(3, '听下面一段独白，回答第3题'),
+      block(4, '3. Third question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q3', '3', 4, 5)]);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q3']]);
+    expect(result.groups[0].materialStartBlock).toBe(3);
+    expect(result.reviewItems).toEqual([expect.objectContaining({
+      startBlock: 1,
+      endBlock: 3,
+      reason: '听力材料标记的题号范围未匹配到小题',
+    })]);
+  });
 });
