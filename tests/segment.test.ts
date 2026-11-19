@@ -110,4 +110,89 @@ describe('segmentExam', () => {
     ]));
     expect(result.questions[0].endBlock).toBe(3);
   });
+
+  test.each([
+    '听力',
+    '三、英语听力（共 15 小题）',
+    '听力部分',
+    '听力理解',
+    'Listening',
+    'Listening Test (30 points)',
+    'Listening Comprehension',
+  ])('recognizes %s as a listening section', (title) => {
+    const result = segmentExam(examWith([
+      block(0, title),
+      block(1, '6. What does the man mean?'),
+    ]));
+
+    expect(result.questions[0]).toMatchObject({ sectionTitle: title, sectionType: 'listening' });
+  });
+
+  test.each([
+    '三、听力原文',
+    '录音稿',
+    '听力文本',
+    'Listening Script',
+    'Listening Scripts',
+    'Tape Script',
+    'Tapescript',
+  ])('collects transcript content after %s', (title) => {
+    const text = '1. M: Good morning.';
+    const result = segmentExam(examWith([
+      block(0, '英语听力'),
+      block(1, '1. What does the man say?'),
+      block(2, title),
+      block(3, text),
+    ]));
+
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].endBlock).toBe(2);
+    expect(result.transcriptBlocks.map((item) => item.text)).toEqual([text]);
+  });
+
+  test.each([
+    ['参考答案', '1. A', '听力原文', 'M: Good morning.'],
+    ['听力原文', 'M: Good morning.', '参考答案', '1. A'],
+  ])('keeps answer and transcript content separate when %s comes first', (first, firstText, second, secondText) => {
+    const result = segmentExam(examWith([
+      block(0, '英语听力'),
+      block(1, '1. What is the answer?'),
+      block(2, first),
+      block(3, firstText),
+      block(4, second),
+      block(5, secondText),
+    ]));
+
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].endBlock).toBe(2);
+    expect(result.answerBlocks.map((item) => item.text)).toEqual(['1. A']);
+    expect(result.transcriptBlocks.map((item) => item.text)).toEqual(['M: Good morning.']);
+  });
+
+  test('treats 听力材料 as a transcript heading only after the last numbered question', () => {
+    const result = segmentExam(examWith([
+      block(0, '英语听力'),
+      block(1, '1. First question'),
+      block(2, '听力材料'),
+      block(3, 'Second question', 2),
+      block(4, '听力材料'),
+      block(5, 'M: Transcript text.'),
+    ]));
+
+    expect(result.questions).toHaveLength(2);
+    expect(result.questions[1]).toMatchObject({ startBlock: 3, endBlock: 4 });
+    expect(result.transcriptBlocks.map((item) => item.index)).toEqual([5]);
+  });
+
+  test('keeps a sentence containing a transcript title with its question', () => {
+    const result = segmentExam(examWith([
+      block(0, '英语听力'),
+      block(1, '1. What did the speakers discuss?'),
+      block(2, 'Listening Script is the name of the worksheet.'),
+    ]));
+
+    expect(result.questions[0]).toMatchObject({ endBlock: 3, sectionType: 'listening' });
+    expect(result.transcriptBlocks).toEqual([]);
+  });
+
 });

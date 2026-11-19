@@ -6,6 +6,8 @@ interface SectionMatch {
 }
 
 const SECTION_PATTERNS: Array<{ pattern: RegExp; type: SectionType }> = [
+  { pattern: /^(?:英语)?听力(?:部分|理解)?(?:$|\s*[（(:,])/, type: 'listening' },
+  { pattern: /^Listening(?: Test| Comprehension)?(?:$|\s*[（(:,])/i, type: 'listening' },
   { pattern: /^(?:单项|多项)?选择题(?:$|[\s（(:，,])/, type: 'choice' },
   { pattern: /^填空题(?:$|[\s（(:，,])/, type: 'fill' },
   { pattern: /^(?:英语)?阅读理解(?:$|[\s（(:，,])/, type: 'reading' },
@@ -42,6 +44,16 @@ function mainQuestionNumber(block: Block): string | undefined {
   return match?.[1];
 }
 
+function isTranscriptHeading(exam: ParsedExam, block: Block): boolean {
+  const text = normalize(block.text);
+  if (/^(?:[一二三四五六七八九十]+\s*[、.]\s*)?(?:听力原文|录音稿|听力文本|Listening Scripts?|Tape ?Script)$/i.test(text)) {
+    return true;
+  }
+
+  return text === '听力材料'
+    && !exam.blocks.slice(block.index + 1).some((candidate) => mainQuestionNumber(candidate) !== undefined);
+}
+
 function multipleQuestionMarkers(text: string): boolean {
   const matches = normalize(text).match(/(?:^|\s)\d{1,3}\s*[.、]\s*\S/g) ?? [];
   return matches.length > 1;
@@ -71,7 +83,7 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
   let section: SectionMatch | undefined;
   let current: QuestionDraft | undefined;
   let unassignedStart: number | undefined;
-  let inAnswerSection = false;
+  let supplementSection: 'answers' | 'transcript' | undefined;
 
   const closeCurrent = (endBlock: number) => {
     if (!current) return;
@@ -87,15 +99,23 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
   };
 
   for (const block of exam.blocks) {
-    if (isAnswerHeading(block)) {
+    const nextSupplement = isAnswerHeading(block) ? 'answers'
+      : isTranscriptHeading(exam, block) ? 'transcript'
+      : undefined;
+    if (nextSupplement) {
       closeCurrent(block.index);
       closeUnassigned(block.index);
-      inAnswerSection = true;
+      supplementSection = nextSupplement;
       continue;
     }
 
-    if (inAnswerSection) {
+    if (supplementSection === 'answers') {
       answerBlocks.push(block);
+      continue;
+    }
+
+    if (supplementSection === 'transcript') {
+      transcriptBlocks.push(block);
       continue;
     }
 
