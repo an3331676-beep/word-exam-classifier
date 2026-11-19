@@ -6,8 +6,8 @@ interface SectionMatch {
 }
 
 const SECTION_PATTERNS: Array<{ pattern: RegExp; type: SectionType }> = [
-  { pattern: /^(?:英语)?听力(?:部分|理解)?(?:$|\s*[（(:,])/, type: 'listening' },
-  { pattern: /^Listening(?: Test| Comprehension)?(?:$|\s*[（(:,])/i, type: 'listening' },
+  { pattern: /^(?:英语)?听力(?:部分|理解)?(?:$|\s*[（(:,]|\s+(?:(?:共|满分|总分|计)\s*)?[0-9０-９])/, type: 'listening' },
+  { pattern: /^Listening(?: Test| Comprehension)?(?:$|\s*[（(:,]|\s+\d+(?:\.\d+)?\s*(?:points?|pts?|marks?|questions?)\b)/i, type: 'listening' },
   { pattern: /^(?:单项|多项)?选择题(?:$|[\s（(:，,])/, type: 'choice' },
   { pattern: /^填空题(?:$|[\s（(:，,])/, type: 'fill' },
   { pattern: /^(?:英语)?阅读理解(?:$|[\s（(:，,])/, type: 'reading' },
@@ -44,14 +44,18 @@ function mainQuestionNumber(block: Block): string | undefined {
   return match?.[1];
 }
 
-function isTranscriptHeading(exam: ParsedExam, block: Block): boolean {
-  const text = normalize(block.text);
-  if (/^(?:[一二三四五六七八九十]+\s*[、.]\s*)?(?:听力原文|录音稿|听力文本|Listening Scripts?|Tape ?Script)$/i.test(text)) {
-    return true;
-  }
+function isStrictTranscriptHeading(block: Block): boolean {
+  return /^(?:[一二三四五六七八九十]+\s*[、.]\s*)?(?:听力原文|录音稿|听力文本|Listening Scripts?|Tape ?Script)$/i
+    .test(normalize(block.text));
+}
 
-  return text === '听力材料'
-    && !exam.blocks.slice(block.index + 1).some((candidate) => mainQuestionNumber(candidate) !== undefined);
+function hasLaterMainQuestion(blocks: Block[], startIndex: number): boolean {
+  for (let index = startIndex; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (isAnswerHeading(block) || isStrictTranscriptHeading(block)) break;
+    if (mainQuestionNumber(block) !== undefined && !sectionMatch(block)) return true;
+  }
+  return false;
 }
 
 function multipleQuestionMarkers(text: string): boolean {
@@ -99,8 +103,10 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
   };
 
   for (const block of exam.blocks) {
+    const isAmbiguousTranscript = normalize(block.text) === '听力材料'
+      && (supplementSection !== undefined || !hasLaterMainQuestion(exam.blocks, block.index + 1));
     const nextSupplement = isAnswerHeading(block) ? 'answers'
-      : isTranscriptHeading(exam, block) ? 'transcript'
+      : isStrictTranscriptHeading(block) || isAmbiguousTranscript ? 'transcript'
       : undefined;
     if (nextSupplement) {
       closeCurrent(block.index);

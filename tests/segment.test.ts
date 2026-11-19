@@ -119,6 +119,8 @@ describe('segmentExam', () => {
     'Listening',
     'Listening Test (30 points)',
     'Listening Comprehension',
+    'Listening Comprehension 30 points',
+    '英语听力 共 15 小题',
   ])('recognizes %s as a listening section', (title) => {
     const result = segmentExam(examWith([
       block(0, title),
@@ -193,6 +195,28 @@ describe('segmentExam', () => {
 
     expect(result.questions[0]).toMatchObject({ endBlock: 3, sectionType: 'listening' });
     expect(result.transcriptBlocks).toEqual([]);
+  });
+
+
+  test.each([
+    ['听力材料', 'M: Good morning.', '参考答案', '1. A'],
+    ['参考答案', '1. A', '听力材料', '1. M: Good morning.'],
+  ])('separates numbered supplemental content when %s comes first', (first, firstText, second, secondText) => {
+    const result = segmentExam(examWith([
+      block(0, '英语听力'),
+      block(1, '1. What is the answer?'),
+      block(2, first),
+      block(3, firstText),
+      block(4, second),
+      block(5, secondText),
+    ]));
+
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].endBlock).toBe(2);
+    expect(result.answerBlocks.map((item) => item.text)).toEqual(['1. A']);
+    expect(result.transcriptBlocks.map((item) => item.text)).toEqual([
+      first === '听力材料' ? firstText : secondText,
+    ]);
   });
 
 });
