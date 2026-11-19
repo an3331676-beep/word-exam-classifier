@@ -1572,4 +1572,3 @@ curl.exe -sS -L -o NUL -w "%{http_code}" https://an3331676-beep.github.io/word-e
 ~~~
 
 Expected: workflow conclusion success and HTTP status 200.
-
