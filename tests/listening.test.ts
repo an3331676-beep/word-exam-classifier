@@ -218,4 +218,40 @@ describe('listening groups', () => {
     ]);
     expect(result.reviewItems).toEqual([]);
   });
+
+  test('reviews the inline prompt block when its declared range excludes its own question', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '1. 听下面一段对话，回答第2题。Where is Jack?'),
+      block(2, '听下面一段对话，回答第3题'),
+      block(3, '3. What is Mary doing?'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 1, 3), question('q3', '3', 3, 4)]);
+    expect(result.reviewItems).toContainEqual(expect.objectContaining({
+      startBlock: 1,
+      endBlock: 2,
+      reason: '听力材料标记的题号范围未匹配到小题',
+    }));
+  });
+
+  test('stops an unnumbered prompt at the end of its listening section', () => {
+    const exam = examWith([
+      block(0, 'Listening'),
+      block(1, 'Talk 1'),
+      block(2, '1. First question'),
+      block(3, 'Reading Comprehension'),
+      block(4, '2. Reading question'),
+      block(5, 'Listening'),
+      block(6, '3. Third question'),
+    ]);
+    const result = groupListeningQuestions(exam, [
+      { ...question('q1', '1', 2, 3), sectionTitle: 'Listening' },
+      { ...question('q2', '2', 4, 5), type: 'reading', sectionType: 'reading', sectionTitle: 'Reading Comprehension' },
+      { ...question('q3', '3', 6, 7), sectionTitle: 'Listening' },
+    ]);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q1'], ['q3']]);
+    expect(result.groups[0].originalLabel).toBe('Talk 1');
+    expect(result.groups[1].issues).toContain('未识别到独立的听力材料标记');
+    expect(result.questions[1].groupId).toBeUndefined();
+  });
 });

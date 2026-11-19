@@ -34,40 +34,56 @@ export function detectListeningGroupMarker(text: string, index = -1): ListeningG
   return { index, label, ...questionRange(value) };
 }
 
-function findSectionStart(exam: ParsedExam, first: ClassifiedQuestion): number {
-  const title = normalized(first.sectionTitle ?? '');
-  if (!title) return first.startBlock;
+interface ListeningSection {
+  startBlock: number;
+  questions: ClassifiedQuestion[];
+}
 
-  let start = first.startBlock;
-  for (const block of exam.blocks) {
-    if (block.index >= first.startBlock) break;
-    if (normalized(block.text) === title) start = block.index + 1;
+function listeningSections(exam: ParsedExam, questions: ClassifiedQuestion[]): ListeningSection[] {
+  const ordered = [...questions].sort((a, b) => a.startBlock - b.startBlock);
+  const titles = new Set(ordered.flatMap((question) => question.sectionTitle ? [normalized(question.sectionTitle)] : []));
+  const sections: ListeningSection[] = [];
+  let current: ListeningSection | undefined;
+  let sectionStart: number | undefined;
+  let blockIndex = 0;
+
+  for (const question of ordered) {
+    while (blockIndex < exam.blocks.length && exam.blocks[blockIndex].index < question.startBlock) {
+      const block = exam.blocks[blockIndex++];
+      if (titles.has(normalized(block.text))) {
+        current = undefined;
+        sectionStart = block.index + 1;
+      }
+    }
+
+    if (question.type !== 'listening') {
+      current = undefined;
+      sectionStart = question.endBlock;
+      continue;
+    }
+
+    if (!current) {
+      current = { startBlock: Math.min(sectionStart ?? question.startBlock, question.startBlock), questions: [] };
+      sections.push(current);
+    }
+    current.questions.push(question);
   }
-  return start;
+
+  return sections;
 }
 
 function hasRange(marker: ListeningGroupMarker): marker is ListeningGroupMarker & QuestionRange {
   return marker.start !== undefined && marker.end !== undefined;
 }
 
-export function groupListeningQuestions(
+function groupSection(
   exam: ParsedExam,
-  inputQuestions: ClassifiedQuestion[],
-): {
-  groups: QuestionGroup[];
-  questions: ClassifiedQuestion[];
-  reviewItems: ReviewItem[];
-} {
-  const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
-  const listening = questions
-    .filter((question) => question.type === 'listening')
-    .sort((a, b) => a.startBlock - b.startBlock);
-  const groups: QuestionGroup[] = [];
-  const reviewItems: ReviewItem[] = [];
-  if (listening.length === 0) return { groups, questions, reviewItems };
-
+  section: ListeningSection,
+  groups: QuestionGroup[],
+  reviewItems: ReviewItem[],
+): void {
   const sourceId = exam.source.id;
-  const firstSectionBlock = findSectionStart(exam, listening[0]);
+  const { startBlock: firstSectionBlock, questions: listening } = section;
   const lastQuestion = listening.at(-1)!;
   const markers = exam.blocks
     .filter((block) => block.index >= firstSectionBlock && block.index < lastQuestion.endBlock)
@@ -144,7 +160,7 @@ export function groupListeningQuestions(
         id: `${sourceId}:listening:unmatched-range:${marker.index}`,
         sourceId,
         startBlock: marker.index,
-        endBlock: materialEndBlock,
+        endBlock: Math.max(materialEndBlock, marker.index + 1),
         reason: '听力材料标记的题号范围未匹配到小题',
       });
     }
@@ -152,6 +168,23 @@ export function groupListeningQuestions(
 
     const unclaimed = nearby.filter((question) => !members.includes(question));
     if (unclaimed.length) addGroup(unclaimed, unclaimed[0].startBlock, unclaimed[0].startBlock);
+  }
+}
+
+export function groupListeningQuestions(
+  exam: ParsedExam,
+  inputQuestions: ClassifiedQuestion[],
+): {
+  groups: QuestionGroup[];
+  questions: ClassifiedQuestion[];
+  reviewItems: ReviewItem[];
+} {
+  const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
+  const groups: QuestionGroup[] = [];
+  const reviewItems: ReviewItem[] = [];
+
+  for (const section of listeningSections(exam, questions)) {
+    groupSection(exam, section, groups, reviewItems);
   }
 
   return { groups, questions, reviewItems };
