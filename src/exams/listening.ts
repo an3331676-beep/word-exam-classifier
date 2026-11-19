@@ -1,0 +1,148 @@
+import type { ClassifiedQuestion, ParsedExam, QuestionGroup, ReviewItem } from './model';
+
+interface QuestionRange {
+  start: number;
+  end: number;
+}
+
+export interface ListeningGroupMarker {
+  index: number;
+  label: string;
+  start?: number;
+  end?: number;
+}
+
+function normalized(text: string): string {
+  return text.normalize('NFKC').replace(/[—–]/g, '-').replace(/\s+/g, ' ').trim();
+}
+
+function questionRange(text: string): QuestionRange | undefined {
+  const match = text.match(/(?:回答|作答)\s*第?\s*(\d{1,3})(?:\s*[至到\-~、,]\s*第?\s*(\d{1,3}))?\s*(?:个小|小)?题/);
+  if (!match) return undefined;
+  return { start: Number(match[1]), end: Number(match[2] ?? match[1]) };
+}
+
+export function detectListeningGroupMarker(text: string, index = -1): ListeningGroupMarker | undefined {
+  const label = text.replace(/\s+/g, ' ').trim();
+  const value = normalized(text);
+  if (value.length > 120) return undefined;
+  const chinese = /^(?:请\s*)?听\s*(?:下面\s*)?(?:(?:第\s*)?[一两二三四五六七八九十0-9]+\s*段\s*)?(?:对话|独白|材料|短文)/.test(value);
+  const english = /^(?:Conversation|Talk|Part)\s+(?:[A-Z0-9一二三四五六七八九十]|[IVXLCDM]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s*[:.-])?$/i.test(value);
+  if (!chinese && !english && !/^听力材料[:.]?$/.test(value)) return undefined;
+  return { index, label, ...questionRange(value) };
+}
+
+function findSectionStart(exam: ParsedExam, first: ClassifiedQuestion): number {
+  const title = normalized(first.sectionTitle ?? '');
+  if (!title) return first.startBlock;
+
+  let start = first.startBlock;
+  for (const block of exam.blocks) {
+    if (block.index >= first.startBlock) break;
+    if (normalized(block.text) === title) start = block.index + 1;
+  }
+  return start;
+}
+
+function hasRange(marker: ListeningGroupMarker): marker is ListeningGroupMarker & QuestionRange {
+  return marker.start !== undefined && marker.end !== undefined;
+}
+
+export function groupListeningQuestions(
+  exam: ParsedExam,
+  inputQuestions: ClassifiedQuestion[],
+): {
+  groups: QuestionGroup[];
+  questions: ClassifiedQuestion[];
+  reviewItems: ReviewItem[];
+} {
+  const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
+  const listening = questions
+    .filter((question) => question.type === 'listening')
+    .sort((a, b) => a.startBlock - b.startBlock);
+  const groups: QuestionGroup[] = [];
+  const reviewItems: ReviewItem[] = [];
+  if (listening.length === 0) return { groups, questions, reviewItems };
+
+  const sourceId = exam.source.id;
+  const firstSectionBlock = findSectionStart(exam, listening[0]);
+  const lastQuestion = listening.at(-1)!;
+  const markers = exam.blocks
+    .filter((block) => block.index >= firstSectionBlock && block.index < lastQuestion.endBlock)
+    .flatMap((block) => {
+      const marker = detectListeningGroupMarker(block.text, block.index);
+      return marker ? [marker] : [];
+    });
+
+  const rangedMarkers = markers.filter(hasRange);
+  for (const [index, marker] of rangedMarkers.entries()) {
+    for (const earlier of rangedMarkers.slice(0, index)) {
+      if (marker.start > earlier.end || earlier.start > marker.end) continue;
+      reviewItems.push({
+        id: `${sourceId}:listening:range-conflict:${earlier.index}:${marker.index}`,
+        sourceId,
+        startBlock: earlier.index,
+        endBlock: marker.index + 1,
+        reason: '听力题组题号范围冲突',
+      });
+    }
+  }
+
+  const addGroup = (
+    members: ClassifiedQuestion[],
+    materialStartBlock: number,
+    materialEndBlock: number,
+    label?: string,
+  ) => {
+    if (!members.length) return;
+    const id = `${sourceId}:listening:group-${groups.length + 1}`;
+    const issues = label ? [] : ['未识别到独立的听力材料标记'];
+    groups.push({
+      id,
+      sourceId,
+      type: 'listening',
+      ...(label ? { originalLabel: label } : {}),
+      materialStartBlock,
+      materialEndBlock,
+      questionIds: members.map((member) => member.id),
+      issues,
+    });
+    for (const member of members) member.groupId = id;
+    if (!label) {
+      reviewItems.push({
+        id: `${id}:review`,
+        sourceId,
+        startBlock: materialStartBlock,
+        endBlock: members.at(-1)!.endBlock,
+        reason: issues[0],
+      });
+    }
+  };
+
+  const starts = [{ index: firstSectionBlock, label: '' }, ...markers];
+  for (const [index, marker] of starts.entries()) {
+    const nextStart = starts[index + 1]?.index ?? lastQuestion.endBlock;
+    const nearby = listening.filter((question) => question.startBlock >= marker.index && question.startBlock < nextStart);
+    if (!nearby.length) continue;
+    for (const question of nearby) question.endBlock = Math.min(question.endBlock, nextStart);
+
+    const first = nearby[0];
+    if (!marker.label) {
+      addGroup(nearby, marker.index, first.startBlock);
+      continue;
+    }
+
+    const members = hasRange(marker)
+      ? nearby.filter((question) => {
+          const originalNumber = Number(question.originalNumber);
+          return originalNumber >= marker.start && originalNumber <= marker.end;
+        })
+      : nearby;
+    addGroup(members, marker.index, first.startBlock, marker.label);
+
+    const unclaimed = nearby.filter((question) => !members.includes(question));
+    if (unclaimed.length) addGroup(unclaimed, unclaimed[0].startBlock, unclaimed[0].startBlock);
+  }
+
+  return { groups, questions, reviewItems };
+}

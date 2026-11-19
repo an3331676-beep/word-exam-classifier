@@ -1,0 +1,153 @@
+import { describe, expect, test } from 'vitest';
+import { groupEnglishQuestions } from '../src/exams/group-english';
+import {
+  detectListeningGroupMarker,
+  groupListeningQuestions,
+} from '../src/exams/listening';
+import type { Block, ClassifiedQuestion, ParsedExam } from '../src/exams/model';
+
+const block = (index: number, text: string): Block => ({
+  index,
+  kind: 'paragraph',
+  text,
+  xml: '<w:p><w:r><w:t>' + text + '</w:t></w:r></w:p>',
+  relationshipIds: [],
+  hasFormula: false,
+  issues: [],
+});
+
+const question = (id: string, number: string, startBlock: number, endBlock: number): ClassifiedQuestion => ({
+  id,
+  sourceId: 'exam',
+  originalNumber: number,
+  sectionTitle: '英语听力',
+  sectionType: 'listening',
+  startBlock,
+  endBlock,
+  issues: [],
+  type: 'listening',
+  reason: '依据英语听力栏目',
+});
+
+const examWith = (blocks: Block[]): ParsedExam => ({
+  source: { id: 'exam', fileName: '听力卷.docx' },
+  blocks,
+  resources: new Map(),
+  issues: [],
+});
+
+describe('listening groups', () => {
+  test.each([
+    ['听下面一段对话，回答第6至7题', 6, 7],
+    ['听下面一段独白，回答第 8 到 10 题', 8, 10],
+    ['听第3段材料，回答第11、12题', 11, 12],
+    ['听下面一段对话，回答第5题', 5, 5],
+  ])('reads the range from %s', (text, start, end) => {
+    expect(detectListeningGroupMarker(text)).toMatchObject({ start, end });
+  });
+
+  test('groups range prompts and trims the preceding question before the next prompt', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '听下面一段对话，回答第6至7题'),
+      block(2, '6. First question'),
+      block(3, '7. Second question'),
+      block(4, '听下面一段独白，回答第8至9题'),
+      block(5, '8. Third question'),
+      block(6, '9. Fourth question'),
+    ]);
+    const result = groupListeningQuestions(exam, [
+      question('q6', '6', 2, 3),
+      question('q7', '7', 3, 5),
+      question('q8', '8', 5, 6),
+      question('q9', '9', 6, 7),
+    ]);
+    expect(result.groups.map((group) => group.questionIds)).toEqual([
+      ['q6', 'q7'],
+      ['q8', 'q9'],
+    ]);
+    expect(result.groups.map((group) => group.materialStartBlock)).toEqual([1, 4]);
+    expect(result.questions.find((item) => item.id === 'q7')?.endBlock).toBe(4);
+  });
+
+  test('creates a review group when no material marker exists', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '1. First question'),
+      block(2, '2. Second question'),
+    ]);
+    const result = groupListeningQuestions(exam, [
+      question('q1', '1', 1, 2),
+      question('q2', '2', 2, 3),
+    ]);
+    expect(result.groups[0].questionIds).toEqual(['q1', 'q2']);
+    expect(result.groups[0].issues).toContain('未识别到独立的听力材料标记');
+    expect(result.reviewItems[0].reason).toContain('听力材料标记');
+  });
+
+  test('flags overlapping question ranges for review', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '听下面一段对话，回答第6至7题'),
+      block(2, '6. First question'),
+      block(3, '7. Second question'),
+      block(4, '听下面一段独白，回答第7至8题'),
+      block(5, '8. Third question'),
+    ]);
+    const result = groupListeningQuestions(exam, [
+      question('q6', '6', 2, 3),
+      question('q7', '7', 3, 5),
+      question('q8', '8', 5, 6),
+    ]);
+    expect(result.reviewItems.map((item) => item.reason))
+      .toContain('听力题组题号范围冲突');
+  });
+
+  test.each(['Conversation Two', 'Talk 2:', 'Part 1'])('reads the English label %s', (text) => {
+    expect(detectListeningGroupMarker(text, 2)).toEqual({ index: 2, label: text });
+  });
+
+  test('uses consecutive labels as the boundaries of single-question groups', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, 'Conversation Two'),
+      block(2, '1. First question'),
+      block(3, 'Talk 3'),
+      block(4, '2. Second question'),
+    ]);
+    const input = [question('q1', '1', 2, 4), question('q2', '2', 4, 5)];
+    const result = groupListeningQuestions(exam, input);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q1'], ['q2']]);
+    expect(result.questions[0]).toMatchObject({ endBlock: 3, groupId: result.groups[0].id });
+    expect(input[0]).toMatchObject({ endBlock: 4 });
+    expect(input[0].groupId).toBeUndefined();
+    expect(groupEnglishQuestions(exam, input).groups).toEqual([]);
+  });
+
+  test('preserves unclaimed questions and keeps their blocks separate from material', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '1. First question'),
+      block(2, '听下面一段对话，回答第2题'),
+      block(3, '2. Second question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 1, 3), question('q2', '2', 3, 4)]);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q1'], ['q2']]);
+    expect(result.questions[0].endBlock).toBe(2);
+    expect(result.reviewItems[0]).toMatchObject({ startBlock: 1, endBlock: 2 });
+  });
+
+  test('preserves valid question bounds when an earlier range repeats a later question number', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '听下面一段对话，回答第1至2题'),
+      block(2, '1. First question'),
+      block(3, '听下面一段独白，回答第2题'),
+      block(4, '2. Second question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 2, 4), question('q2', '2', 4, 5)]);
+    expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q1'], ['q2']]);
+    expect(result.questions[1].endBlock).toBe(5);
+    expect(result.reviewItems.map(({ reason }) => reason)).toContain('听力题组题号范围冲突');
+  });
+});
