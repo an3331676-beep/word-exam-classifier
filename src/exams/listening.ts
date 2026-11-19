@@ -23,8 +23,10 @@ function questionRange(text: string): QuestionRange | undefined {
 }
 
 export function detectListeningGroupMarker(text: string, index = -1): ListeningGroupMarker | undefined {
-  const label = text.replace(/\s+/g, ' ').trim();
-  const value = normalized(text);
+  const trimmed = text.replace(/\s+/g, ' ').trim();
+  const inline = trimmed.match(/^(?:第\s*)?[0-9０-９]{1,3}\s*(?:题|[.．、)）])\s*((?:请\s*)?听[^。！？!?]*)/);
+  const label = inline?.[1].trimEnd() ?? trimmed;
+  const value = normalized(label);
   if (value.length > 120) return undefined;
   const chinese = /^(?:请\s*)?听\s*(?:下面\s*)?(?:(?:第\s*)?[一两二三四五六七八九十0-9]+\s*段\s*)?(?:对话|独白|材料|短文)/.test(value);
   const english = /^(?:Conversation|Talk|Part)\s+(?:[A-Z0-9一二三四五六七八九十]|[IVXLCDM]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s*[:.-])?$/i.test(value);

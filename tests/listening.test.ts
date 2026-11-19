@@ -204,4 +204,18 @@ describe('listening groups', () => {
       reason: '听力材料标记的题号范围未匹配到小题',
     })]);
   });
+
+  test('creates individual groups for prompts in numbered question paragraphs', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '1. 听下面一段对话，回答第1题。Where is Jack?'),
+      block(2, '2. 听下面一段对话，回答第2题。What is Mary doing?'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 1, 2), question('q2', '2', 2, 3)]);
+    expect(result.groups).toMatchObject([
+      { originalLabel: '听下面一段对话，回答第1题', materialStartBlock: 1, materialEndBlock: 1, questionIds: ['q1'] },
+      { originalLabel: '听下面一段对话，回答第2题', materialStartBlock: 2, materialEndBlock: 2, questionIds: ['q2'] },
+    ]);
+    expect(result.reviewItems).toEqual([]);
+  });
 });
