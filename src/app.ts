@@ -37,6 +37,7 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   solution: '解答题',
   reading: '英语阅读理解',
   cloze: '英语完形填空',
+  listening: '英语听力',
   unknown: '待定',
 };
 
@@ -135,6 +136,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       solution: 0,
       reading: 0,
       cloze: 0,
+      listening: 0,
       unknown: 0,
     };
     for (const question of questions) byType[question.type] += 1;

@@ -1,5 +1,5 @@
-import { isEnglishQuestionType } from './model';
-import type { ClassifiedQuestion, EnglishQuestionType, ParsedExam, QuestionGroup } from './model';
+import { isPassageQuestionType } from './model';
+import type { ClassifiedQuestion, PassageQuestionType, ParsedExam, QuestionGroup } from './model';
 
 interface PassageMarker {
   index: number;
@@ -35,7 +35,7 @@ function findSectionStart(exam: ParsedExam, questions: ClassifiedQuestion[]): nu
 function groupType(
   exam: ParsedExam,
   allQuestions: ClassifiedQuestion[],
-  type: EnglishQuestionType,
+  type: PassageQuestionType,
   questionById: Map<string, ClassifiedQuestion>,
 ): QuestionGroup[] {
   const questions = allQuestions
@@ -98,10 +98,10 @@ export function groupEnglishQuestions(
 ): { groups: QuestionGroup[]; questions: ClassifiedQuestion[] } {
   const outputQuestions = questions.map((question) => ({ ...question, issues: [...question.issues] }));
   const questionById = new Map(outputQuestions.map((question) => [question.id, question]));
-  const englishTypes = outputQuestions
+  const passageTypes = outputQuestions
     .map((question) => question.type)
-    .filter(isEnglishQuestionType);
-  const types = [...new Set(englishTypes)];
+    .filter(isPassageQuestionType);
+  const types = [...new Set(passageTypes)];
   const groups = types.flatMap((type) => groupType(exam, outputQuestions, type, questionById));
   return { groups, questions: outputQuestions };
 }

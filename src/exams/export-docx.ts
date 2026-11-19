@@ -27,6 +27,7 @@ const LABELS: Record<ExportableQuestionType, string> = {
   solution: '解答题汇总',
   reading: '英语阅读理解汇总',
   cloze: '英语完形填空汇总',
+  listening: '英语听力汇总',
 };
 
 function extension(path: string): string {

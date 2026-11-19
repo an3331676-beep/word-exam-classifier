@@ -4,7 +4,7 @@ import type {
   OutputNumber,
 } from './model';
 
-export const EXPORT_TYPES: ExportQuestionType[] = ['choice', 'fill', 'reading', 'cloze'];
+export const EXPORT_TYPES: ExportQuestionType[] = ['choice', 'fill', 'reading', 'cloze', 'listening'];
 
 export function createNumberMap(numbering: OutputNumber[]): Map<string, number> {
   return new Map(numbering.map((item) => [item.questionId, item.value]));

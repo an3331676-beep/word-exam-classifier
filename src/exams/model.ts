@@ -1,11 +1,16 @@
-export type QuestionType = 'choice' | 'fill' | 'solution' | 'reading' | 'cloze' | 'unknown';
-export type EnglishQuestionType = 'reading' | 'cloze';
+export type PassageQuestionType = 'reading' | 'cloze';
+export type EnglishQuestionType = PassageQuestionType | 'listening';
+export type QuestionType = 'choice' | 'fill' | 'solution' | EnglishQuestionType | 'unknown';
 export type ExportQuestionType = Exclude<QuestionType, 'unknown' | 'solution'>;
 export type SectionType = Exclude<QuestionType, 'unknown'> | 'unsupported';
 
+export const isPassageQuestionType = (
+  type: QuestionType,
+): type is PassageQuestionType => type === 'reading' || type === 'cloze';
+
 export const isEnglishQuestionType = (
   type: QuestionType,
-): type is EnglishQuestionType => type === 'reading' || type === 'cloze';
+): type is EnglishQuestionType => isPassageQuestionType(type) || type === 'listening';
 
 export interface ExamSource {
   id: string;
@@ -75,6 +80,16 @@ export interface QuestionGroup {
   issues: string[];
 }
 
+export interface ListeningTranscript {
+  id: string;
+  sourceId: string;
+  originalLabel?: string;
+  startBlock: number;
+  endBlock: number;
+  groupId?: string;
+  issues: string[];
+}
+
 export interface AnswerItem {
   id: string;
   sourceId: string;
@@ -104,6 +119,7 @@ export interface SegmentResult {
   questions: QuestionDraft[];
   reviewItems: ReviewItem[];
   answerBlocks: Block[];
+  transcriptBlocks: Block[];
 }
 
 export interface FileError {
@@ -116,6 +132,7 @@ export interface BatchResult {
   questions: ClassifiedQuestion[];
   groups: QuestionGroup[];
   answers: AnswerItem[];
+  transcripts: ListeningTranscript[];
   numberingByType: Partial<Record<ExportQuestionType, OutputNumber[]>>;
   reviewItems: ReviewItem[];
   fileErrors: FileError[];

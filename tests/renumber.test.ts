@@ -33,13 +33,15 @@ describe('renumberQuestions', () => {
     expect(createNumberMap(result.numbering).get('doc2-r1')).toBe(3);
   });
 
-  test('builds independent number sequences for all four export types', () => {
+  test('builds independent number sequences for all five export types', () => {
     const input = [
       question('a-c', 'choice', '8'),
       question('a-f', 'fill', '9'),
       question('a-r', 'reading', '21'),
+      question('a-l', 'listening', '3'),
       question('a-z', 'cloze', '31'),
       question('b-r', 'reading', '1'),
+      question('b-l', 'listening', '12'),
       question('b-c', 'choice', '2'),
     ];
 
@@ -49,5 +51,8 @@ describe('renumberQuestions', () => {
     expect(result.numberingByType.fill?.map((item) => item.value)).toEqual([1]);
     expect(result.numberingByType.reading?.map((item) => item.value)).toEqual([1, 2]);
     expect(result.numberingByType.cloze?.map((item) => item.value)).toEqual([1]);
+    expect(result.numberingByType.listening?.map((item) => item.value)).toEqual([1, 2]);
+    const listeningQuestions = result.questions.filter((item) => item.type === 'listening');
+    expect(listeningQuestions.map((item) => item.outputNumber)).toEqual([1, 2]);
   });
 });

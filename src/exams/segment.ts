@@ -67,6 +67,7 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
   const questions: QuestionDraft[] = [];
   const reviewItems: ReviewItem[] = [];
   const answerBlocks: Block[] = [];
+  const transcriptBlocks: Block[] = [];
   let section: SectionMatch | undefined;
   let current: QuestionDraft | undefined;
   let unassignedStart: number | undefined;
@@ -140,5 +141,5 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
   closeCurrent(exam.blocks.length);
   closeUnassigned(exam.blocks.length);
   for (const issue of exam.issues) addReview(reviewItems, exam, 0, exam.blocks.length, issue);
-  return { questions, reviewItems, answerBlocks };
+  return { questions, reviewItems, answerBlocks, transcriptBlocks };
 }

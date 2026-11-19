@@ -71,6 +71,7 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
     questions: associated.questions,
     groups,
     answers: associated.answers,
+    transcripts: [],
     numberingByType: numbered.numberingByType,
     reviewItems,
     fileErrors,
