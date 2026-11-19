@@ -121,6 +121,8 @@ describe('segmentExam', () => {
     'Listening Comprehension',
     'Listening Comprehension 30 points',
     'Listening, 30 points',
+    '听力部分，共两节，满分30分',
+    'Listening Comprehension, thirty points',
     '英语听力 共 15 小题',
   ])('recognizes %s as a listening section', (title) => {
     const result = segmentExam(examWith([
