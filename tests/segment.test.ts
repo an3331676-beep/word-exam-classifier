@@ -120,6 +120,7 @@ describe('segmentExam', () => {
     'Listening Test (30 points)',
     'Listening Comprehension',
     'Listening Comprehension 30 points',
+    'Listening, 30 points',
     '英语听力 共 15 小题',
   ])('recognizes %s as a listening section', (title) => {
     const result = segmentExam(examWith([
@@ -217,6 +218,23 @@ describe('segmentExam', () => {
     expect(result.transcriptBlocks.map((item) => item.text)).toEqual([
       first === '听力材料' ? firstText : secondText,
     ]);
+  });
+
+  test('keeps a Word-numbered listening stem as a question', () => {
+    const result = segmentExam(examWith([
+      block(0, 'Listening Comprehension'),
+      block(1, 'Listening, speaking, or reading—which skill does the passage emphasize?', 1),
+      block(2, 'A. Listening B. Speaking C. Reading'),
+    ]));
+
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0]).toMatchObject({
+      originalNumber: '1',
+      sectionTitle: 'Listening Comprehension',
+      sectionType: 'listening',
+      startBlock: 1,
+      endBlock: 3,
+    });
   });
 
 });

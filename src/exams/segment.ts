@@ -6,8 +6,8 @@ interface SectionMatch {
 }
 
 const SECTION_PATTERNS: Array<{ pattern: RegExp; type: SectionType }> = [
-  { pattern: /^(?:英语)?听力(?:部分|理解)?(?:$|\s*[（(:,]|\s+(?:(?:共|满分|总分|计)\s*)?[0-9０-９])/, type: 'listening' },
-  { pattern: /^Listening(?: Test| Comprehension)?(?:$|\s*[（(:,]|\s+\d+(?:\.\d+)?\s*(?:points?|pts?|marks?|questions?)\b)/i, type: 'listening' },
+  { pattern: /^(?:英语)?听力(?:部分|理解)?(?:$|\s*[（(:]|(?:\s+|\s*,\s*)(?:(?:共|满分|总分|计)\s*)?[0-9０-９])/, type: 'listening' },
+  { pattern: /^Listening(?: Test| Comprehension)?(?:$|\s*[（(:]|(?:\s+|\s*,\s*)\d+(?:\.\d+)?\s*(?:points?|pts?|marks?|questions?)\b)/i, type: 'listening' },
   { pattern: /^(?:单项|多项)?选择题(?:$|[\s（(:，,])/, type: 'choice' },
   { pattern: /^填空题(?:$|[\s（(:，,])/, type: 'fill' },
   { pattern: /^(?:英语)?阅读理解(?:$|[\s（(:，,])/, type: 'reading' },
