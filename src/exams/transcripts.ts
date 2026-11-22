@@ -8,7 +8,23 @@ import type {
   ReviewItem,
 } from './model';
 
+type TranscriptDraft = Omit<ListeningTranscript, 'id'>;
+
 export function parseListeningTranscripts(sourceId: string, blocks: Block[]): ListeningTranscript[] {
+  const drafts: TranscriptDraft[] = [];
+  let runStart = 0;
+  for (const [index, block] of blocks.entries()) {
+    if (blocks[index + 1]?.index === block.index + 1) continue;
+    drafts.push(...parseTranscriptRun(sourceId, blocks.slice(runStart, index + 1)));
+    runStart = index + 1;
+  }
+  return drafts.map((draft, index) => ({
+    ...draft,
+    id: `${sourceId}:transcript:${index + 1}`,
+  }));
+}
+
+function parseTranscriptRun(sourceId: string, blocks: Block[]): TranscriptDraft[] {
   const lastBlock = blocks.at(-1);
   if (!lastBlock) return [];
 
@@ -25,7 +41,6 @@ export function parseListeningTranscripts(sourceId: string, blocks: Block[]): Li
     : markers;
 
   return starts.map((marker, index) => ({
-    id: `${sourceId}:transcript:${index + 1}`,
     sourceId,
     ...(marker.label ? { originalLabel: marker.label } : {}),
     startBlock: marker.index,

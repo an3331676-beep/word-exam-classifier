@@ -86,4 +86,29 @@ describe('answers', () => {
       expect.objectContaining({ originalNumber: '6', groupLabel: prompt }),
     ]);
   });
+
+  test('falls back to a unique listening question number when group labels differ', () => {
+    const answers = parseAnswerBlocks('paper', [
+      answerBlock(10, 'Conversation 1'),
+      answerBlock(11, '6. A'),
+    ]);
+    const listeningQuestion: ClassifiedQuestion = {
+      ...questions[0], id: 'q6', originalNumber: '6', groupId: 'listening', type: 'listening',
+    };
+    const listeningGroup: QuestionGroup = {
+      ...groups[0], id: 'listening', type: 'listening',
+      originalLabel: '听下面一段对话，回答第6题', questionIds: ['q6'],
+    };
+    const otherSource: ClassifiedQuestion = { ...listeningQuestion, id: 'other-q6', sourceId: 'other' };
+
+    const mapped = associateAnswers(answers, [listeningQuestion, otherSource], [listeningGroup]);
+    expect(mapped.answers[0].questionId).toBe('q6');
+    expect(mapped.questions[0].answerId).toBe(mapped.answers[0].id);
+    expect(mapped.reviewItems).toEqual([]);
+
+    const duplicate = { ...listeningQuestion, id: 'duplicate-q6', groupId: undefined };
+    const ambiguous = associateAnswers(answers, [listeningQuestion, duplicate], [listeningGroup]);
+    expect(ambiguous.answers[0].questionId).toBeUndefined();
+    expect(ambiguous.reviewItems).toHaveLength(1);
+  });
 });

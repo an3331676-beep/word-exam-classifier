@@ -123,4 +123,33 @@ describe('importBatch', () => {
       reason: '听力原文无法唯一关联到题组',
     }));
   });
+
+  test('keeps transcript slices separate across an intervening answer section', async () => {
+    const prompt = '听下面一段对话，回答第6题';
+    const file = await createDocxFixture([
+      { text: '英语听力' },
+      { text: prompt },
+      { text: '6. What did she say?' },
+      { text: '听力原文' },
+      { text: prompt },
+      { text: 'M: First transcript.' },
+      { text: '参考答案' },
+      { text: '6. A' },
+      { text: '录音稿' },
+      { text: 'W: Second transcript.' },
+    ]);
+
+    const result = await importBatch([upload('听力卷.docx', file)]);
+    const [first, second] = result.transcripts;
+    const transcriptText = ({ startBlock, endBlock }: typeof first) =>
+      result.exams[0].blocks.slice(startBlock, endBlock).map((block) => block.text);
+
+    expect(result.transcripts).toHaveLength(2);
+    expect(transcriptText(first)).toEqual([prompt, 'M: First transcript.']);
+    expect(first.groupId).toBe(result.groups[0].id);
+    expect(transcriptText(second)).toEqual(['W: Second transcript.']);
+    expect(second.originalLabel).toBeUndefined();
+    expect(second.id).not.toBe(first.id);
+    expect(result.answers.map((answer) => answer.text)).toEqual(['6. A']);
+  });
 });

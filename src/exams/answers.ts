@@ -81,10 +81,16 @@ export function associateAnswers(
 
       if (answer.groupLabel) {
         const expected = normalized(answer.groupLabel);
-        candidates = candidates.filter((question) => {
+        const labeledCandidates = candidates.filter((question) => {
           const group = question.groupId ? groupById.get(question.groupId) : undefined;
           return normalized(group?.originalLabel) === expected;
         });
+        const uniqueListeningFallback = answer.originalNumber
+          && labeledCandidates.length === 0
+          && candidates.length === 1
+          && candidates[0].type === 'listening'
+          && detectListeningGroupMarker(answer.groupLabel);
+        if (!uniqueListeningFallback) candidates = labeledCandidates;
       }
       if (!answer.originalNumber && candidates.length > 0) candidates = [candidates[0]];
     }
