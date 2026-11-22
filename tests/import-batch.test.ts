@@ -54,4 +54,73 @@ describe('importBatch', () => {
     });
     expect(result.questions[0].answerId).toBe(result.answers[0].id);
   });
+
+  test('continues listening group and question order across uploaded documents', async () => {
+    const firstPrompt = '听下面一段对话，回答第1至2题';
+    const secondPrompt = '听下面一段独白，回答第6至7题';
+    const first = await createDocxFixture([
+      { text: '英语听力' },
+      { text: firstPrompt },
+      { text: '1. First question' },
+      { text: '2. Second question' },
+      { text: '参考答案' },
+      { text: firstPrompt },
+      { text: '1. A' },
+      { text: '2. B' },
+      { text: '听力原文' },
+      { text: firstPrompt },
+      { text: 'M: First transcript.' },
+    ]);
+    const second = await createDocxFixture([
+      { text: 'Listening Test' },
+      { text: secondPrompt },
+      { text: '6. Third question' },
+      { text: '7. Fourth question' },
+      { text: '听力原文' },
+      { text: secondPrompt },
+      { text: 'W: Second transcript.' },
+    ]);
+
+    const result = await importBatch([
+      upload('第一卷.docx', first),
+      upload('第二卷.docx', second),
+    ]);
+
+    expect(result.fileErrors).toEqual([]);
+    expect(result.groups.map(({ type, originalLabel }) => [type, originalLabel])).toEqual([
+      ['listening', firstPrompt],
+      ['listening', secondPrompt],
+    ]);
+    expect(result.questions.map(({ type, outputNumber }) => [type, outputNumber])).toEqual([
+      ['listening', 1],
+      ['listening', 2],
+      ['listening', 3],
+      ['listening', 4],
+    ]);
+    expect(result.numberingByType.listening?.map((item) => item.value)).toEqual([1, 2, 3, 4]);
+    expect(result.groups.map((item) => item.questionIds)).toEqual([
+      result.questions.slice(0, 2).map((item) => item.id),
+      result.questions.slice(2).map((item) => item.id),
+    ]);
+    expect(result.answers.map((item) => item.questionId)).toEqual(result.groups[0].questionIds);
+    expect(result.transcripts.map((item) => item.groupId)).toEqual([
+      result.groups[0].id,
+      result.groups[1].id,
+    ]);
+  });
+
+  test('includes review items for listening transcripts with no unique group', async () => {
+    const file = await createDocxFixture([
+      { text: '听力原文' },
+      { text: 'M: Unassigned transcript.' },
+    ]);
+
+    const result = await importBatch([upload('录音稿.docx', file)]);
+
+    expect(result.transcripts).toHaveLength(1);
+    expect(result.reviewItems).toContainEqual(expect.objectContaining({
+      id: `${result.transcripts[0].id}:review`,
+      reason: '听力原文无法唯一关联到题组',
+    }));
+  });
 });

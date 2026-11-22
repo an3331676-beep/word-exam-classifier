@@ -1,16 +1,19 @@
 import { associateAnswers, parseAnswerBlocks } from './answers';
 import { classifyQuestion } from './classify';
 import { groupEnglishQuestions } from './group-english';
+import { groupListeningQuestions } from './listening';
 import type { BatchResult, ReviewItem, UploadLike } from './model';
 import { readDocx } from './read-docx';
 import { renumberAllTypes } from './renumber';
 import { segmentExam } from './segment';
+import { associateListeningTranscripts, parseListeningTranscripts } from './transcripts';
 
 export async function importBatch(files: Iterable<UploadLike>): Promise<BatchResult> {
   const exams: BatchResult['exams'] = [];
   const questions: BatchResult['questions'] = [];
   const groups: BatchResult['groups'] = [];
   const rawAnswers: BatchResult['answers'] = [];
+  const rawTranscripts: BatchResult['transcripts'] = [];
   const reviewItems: ReviewItem[] = [];
   const fileErrors: BatchResult['fileErrors'] = [];
 
@@ -28,6 +31,7 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
       exams.push(exam);
       const segmented = segmentExam(exam);
       rawAnswers.push(...parseAnswerBlocks(exam.source.id, segmented.answerBlocks));
+      rawTranscripts.push(...parseListeningTranscripts(exam.source.id, segmented.transcriptBlocks));
       const examQuestions: BatchResult['questions'] = [];
       reviewItems.push(...segmented.reviewItems);
       for (const draft of segmented.questions) {
@@ -52,9 +56,12 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
           });
         }
       }
-      const grouped = groupEnglishQuestions(exam, examQuestions);
-      questions.push(...grouped.questions);
-      groups.push(...grouped.groups);
+      const passageGrouped = groupEnglishQuestions(exam, examQuestions);
+      const listeningGrouped = groupListeningQuestions(exam, passageGrouped.questions);
+      questions.push(...listeningGrouped.questions);
+      groups.push(...[...passageGrouped.groups, ...listeningGrouped.groups]
+        .sort((a, b) => a.materialStartBlock - b.materialStartBlock));
+      reviewItems.push(...listeningGrouped.reviewItems);
     } catch (error) {
       fileErrors.push({
         fileName: file.name,
@@ -65,13 +72,14 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
 
   const numbered = renumberAllTypes(questions);
   const associated = associateAnswers(rawAnswers, numbered.questions, groups);
-  reviewItems.push(...associated.reviewItems);
+  const associatedTranscripts = associateListeningTranscripts(rawTranscripts, groups, associated.questions, exams);
+  reviewItems.push(...associated.reviewItems, ...associatedTranscripts.reviewItems);
   return {
     exams,
     questions: associated.questions,
     groups,
     answers: associated.answers,
-    transcripts: [],
+    transcripts: associatedTranscripts.transcripts,
     numberingByType: numbered.numberingByType,
     reviewItems,
     fileErrors,

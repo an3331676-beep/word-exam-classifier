@@ -74,4 +74,16 @@ describe('answers', () => {
     const mapped = associateAnswers(answers, questions.slice(0, 2), groups.slice(0, 1));
     expect(mapped.answers.map((answer) => answer.questionId)).toEqual(['q21', 'q22']);
   });
+
+  test('uses a listening prompt as an answer group label', () => {
+    const prompt = '听下面一段对话，回答第6至7题';
+    const answers = parseAnswerBlocks('paper', [
+      answerBlock(20, prompt),
+      answerBlock(21, '6. A'),
+    ]);
+
+    expect(answers).toEqual([
+      expect.objectContaining({ originalNumber: '6', groupLabel: prompt }),
+    ]);
+  });
 });

@@ -1,4 +1,5 @@
 import { detectPassageLabel } from './group-english';
+import { detectListeningGroupMarker } from './listening';
 import type {
   AnswerItem,
   Block,
@@ -18,7 +19,7 @@ export function parseAnswerBlocks(sourceId: string, blocks: Block[]): AnswerItem
   for (const block of blocks) {
     const text = block.text.trim();
     if (!text && block.relationshipIds.length === 0) continue;
-    const label = detectPassageLabel(text);
+    const label = detectPassageLabel(text) ?? detectListeningGroupMarker(text)?.label;
     if (label) {
       activeGroupLabel = label;
       continue;
