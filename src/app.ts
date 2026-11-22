@@ -594,7 +594,7 @@ const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
             && typeof candidate.arrayBuffer === 'function';
         })
       : [];
-    const types = Array.isArray(message.questionTypes)
+    const types: ExportType[] = Array.isArray(message.questionTypes)
       ? message.questionTypes.filter((type: unknown): type is ExportType =>
           selectableTypes.some((item) => item.value === type),
         )
@@ -685,9 +685,6 @@ const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
       window.removeEventListener('message', handleBridgeMessage);
       releaseObjectUrls();
       root.replaceChildren();
-    },
-  };
-}
     },
   };
 }
