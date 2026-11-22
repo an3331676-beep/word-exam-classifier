@@ -142,4 +142,42 @@ describe('answers', () => {
     expect(fallbackAnswer?.questionId).toBeUndefined();
     expect(mapped.reviewItems).toEqual([expect.objectContaining({ id: `${fallbackAnswer?.id}:review` })]);
   });
+
+  test('reviews a mismatched listening label when another question type uses the same number', () => {
+    const answers = parseAnswerBlocks('paper', [
+      answerBlock(10, 'Talk 1'),
+      answerBlock(11, '21. A'),
+    ]);
+    const listeningQuestion: ClassifiedQuestion = {
+      ...questions[0],
+      id: 'listening-21',
+      type: 'listening',
+      groupId: undefined,
+    };
+
+    const mapped = associateAnswers(answers, [questions[0], listeningQuestion], groups);
+
+    expect(mapped.answers[0].questionId).toBeUndefined();
+    expect(mapped.reviewItems).toEqual([expect.objectContaining({ id: `${mapped.answers[0].id}:review` })]);
+  });
+
+  test('resolves a numbered exact-label answer before an earlier label-only answer', () => {
+    const listeningGroup: QuestionGroup = {
+      ...groups[0], type: 'listening', originalLabel: 'Talk 1', questionIds: ['q21', 'q22'],
+    };
+    const listeningQuestions: ClassifiedQuestion[] = questions.slice(0, 2).map((question) => ({
+      ...question,
+      type: 'listening',
+    }));
+    const answers = parseAnswerBlocks('paper', [
+      answerBlock(10, 'Talk 1'),
+      answerBlock(11, 'B'),
+      answerBlock(12, '21. A'),
+    ]);
+
+    const mapped = associateAnswers(answers, listeningQuestions, [listeningGroup]);
+
+    expect(mapped.answers.map((answer) => answer.questionId)).toEqual(['q22', 'q21']);
+    expect(mapped.reviewItems).toEqual([]);
+  });
 });

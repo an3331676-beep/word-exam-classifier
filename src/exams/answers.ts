@@ -60,8 +60,9 @@ export function associateAnswers(
   const answers = inputAnswers.map((answer) => ({ ...answer, issues: [...answer.issues] }));
   const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
   const groupById = new Map(groups.map((group) => [group.id, group]));
-  const exactMatches: Array<{ answer: AnswerItem; candidates: ClassifiedQuestion[] }> = [];
-  const remainingAnswers: typeof exactMatches = [];
+  const numberedExactMatches: Array<{ answer: AnswerItem; candidates: ClassifiedQuestion[] }> = [];
+  const labelOnlyMatches: typeof numberedExactMatches = [];
+  const remainingAnswers: typeof numberedExactMatches = [];
 
   for (const answer of answers) {
     const candidates = answer.issues.includes('答案编号重复') ? [] : questions.filter(
@@ -79,19 +80,21 @@ export function associateAnswers(
       return normalized(group?.originalLabel) === expected;
     });
     if (labeledCandidates.length) {
-      exactMatches.push({ answer, candidates: labeledCandidates });
+      const matches = answer.originalNumber ? numberedExactMatches : labelOnlyMatches;
+      matches.push({ answer, candidates: labeledCandidates });
       continue;
     }
 
-    const fallback = answer.originalNumber && detectListeningGroupMarker(answer.groupLabel)
-      ? candidates.filter((question) => question.type === 'listening')
-      : [];
-    remainingAnswers.push({ answer, candidates: fallback.length === 1 ? fallback : [] });
+    const canMatchByNumber = answer.originalNumber
+      && candidates.length === 1
+      && candidates[0].type === 'listening'
+      && detectListeningGroupMarker(answer.groupLabel);
+    remainingAnswers.push({ answer, candidates: canMatchByNumber ? candidates : [] });
   }
 
   const matched = new Set<string>();
   const reviewByAnswer = new Map<AnswerItem, ReviewItem>();
-  for (const { answer, candidates } of [...exactMatches, ...remainingAnswers]) {
+  for (const { answer, candidates } of [...numberedExactMatches, ...labelOnlyMatches, ...remainingAnswers]) {
     const available = candidates.filter((question) => !matched.has(question.id));
     if (available.length === 1 || (!answer.originalNumber && available.length > 0)) {
       const question = available[0];
