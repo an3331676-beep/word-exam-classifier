@@ -9,6 +9,7 @@ export const selectableTypes: Array<{
   { value: 'fill', label: '填空题', description: '提取独立填空题并连续编号' },
   { value: 'reading', label: '英语阅读理解', description: '保留文章并整理所属小题' },
   { value: 'cloze', label: '英语完形填空', description: '保留完形材料并整理空位小题' },
+  { value: 'listening', label: '英语听力', description: '整理对话、独白及所属小题' },
 ];
 
 export function renderTypeSelector(selected: ExportQuestionType, compact = false): string {

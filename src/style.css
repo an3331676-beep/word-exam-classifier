@@ -42,7 +42,7 @@ h1, h2, p { margin-top: 0; }
 .hero-copy { max-width: 700px; color: var(--muted); line-height: 1.8; font-size: 16px; }
 .type-selector { width: 100%; margin: 26px 0 0; padding: 0; border: 0; }
 .type-selector legend { margin-bottom: 11px; color: var(--muted); font-size: 12px; font-weight: 700; letter-spacing: .08em; }
-.type-option-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.type-option-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .type-option { position: relative; min-width: 0; cursor: pointer; }
 .type-option input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .type-option span { display: grid; gap: 5px; min-height: 78px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.76); transition: .18s ease; }
@@ -74,7 +74,7 @@ h1, h2, p { margin-top: 0; }
 .result-type-selector { margin-bottom: 14px; padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); }
 .type-selector.is-compact { margin-top: 0; }
 .type-selector.is-compact .type-option span { min-height: 66px; }
-.metric-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 26px; }
+.metric-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; margin-bottom: 26px; }
 .metric-card { min-height: 118px; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); text-align: left; cursor: pointer; }
 .metric-card span { display: block; color: var(--muted); font-size: 13px; }
 .metric-card strong { display: block; margin-top: 16px; font: 700 42px/1 'Source Serif 4', serif; }
@@ -83,6 +83,7 @@ h1, h2, p { margin-top: 0; }
 .metric-solution { border-top: 4px solid var(--blue); }
 .metric-reading { border-top: 4px solid #5277a3; }
 .metric-cloze { border-top: 4px solid #75568a; }
+.metric-listening { border-top: 4px solid #9a5a32; }
 .metric-unknown, .review-total { border-top: 4px solid var(--yellow); }
 .metric-card.is-selected { background: #fff6f1; box-shadow: inset 0 0 0 1px var(--orange); }
 .review-total { cursor: default; }
@@ -128,11 +129,16 @@ h1, h2, p { margin-top: 0; }
 .passage-head div { display: flex; align-items: baseline; gap: 12px; }
 .passage-head span { font: 700 24px/1 'Source Serif 4', serif; }
 .passage-head small { color: #dce7f0; }
-.passage-head > b { font-size: 12px; }
+.passage-head .passage-details { flex-wrap: wrap; gap: 4px 10px; font-size: 12px; }
+.transcript-status { color: #f4e4d8; font-size: 11px; font-style: normal; }
+.passage-listening { border-color: #d8bca8; background: #f8eee7; }
+.passage-listening .passage-head { background: #9a5a32; }
+.passage-listening .passage-head small { color: #f4e4d8; }
 .passage-material { margin: 14px; padding: 18px; border: 1px solid #d8e0e7; border-radius: 14px; background: white; }
 .passage-label { margin-bottom: 12px; color: var(--blue); font-size: 11px; font-weight: 700; letter-spacing: .1em; }
 .passage-question-list { display: grid; gap: 10px; padding: 0 14px 14px; }
 .passage-question-list .question-card { border-left-color: #5277a3; }
+.question-card.type-listening { border-left-color: #9a5a32; }
 .export-panel { position: sticky; top: 16px; padding: 24px; border-radius: 20px; color: white; background: var(--ink); }
 .export-panel h2 { margin: 12px 0 8px; font: 700 31px/1.05 'Source Serif 4', serif; }
 .export-panel > div:first-child p { color: #b8b6af; line-height: 1.55; }
@@ -198,7 +204,8 @@ h1, h2, p { margin-top: 0; }
   .print-question h2 { font-size: 12pt; }
   .print-question h2 span { color: #555; font-weight: 400; font-size: 9pt; }
   .print-passage > h2 { margin: 8mm 0 4mm; font-size: 14pt; }
-  .print-answers { break-before: page; }
+  .print-answers, .print-listening-transcripts { break-before: page; }
+  .print-listening-transcripts h3 { break-after: avoid; font-size: 12pt; }
   .print-block { padding-left: 0; }
   .print-block::before, .print-block .content-tag { display: none; }
   .print-block p { font-size: 11pt; line-height: 1.65; }

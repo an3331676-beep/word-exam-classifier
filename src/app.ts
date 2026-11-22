@@ -2,18 +2,20 @@ import { mergeWithNext, promoteReviewRange, splitQuestion, updateQuestionType } 
 import { exportCategoryDocx, type ExportedDocx } from './exams/export-docx';
 import { importBatch } from './exams/import-batch';
 import { renumberAllTypes } from './exams/renumber';
+import { isEnglishQuestionType } from './exams/model';
 import type {
   AnswerItem,
   BatchResult,
   ClassifiedQuestion,
   DocumentResource,
   ExportQuestionType,
+  ListeningTranscript,
   ParsedExam,
   QuestionGroup,
   QuestionType,
   UploadLike,
 } from './exams/model';
-import { renderGroupView } from './ui/group-view';
+import { groupLabels, renderGroupView } from './ui/group-view';
 import { renderTypeSelector, selectableTypes } from './ui/type-selector';
 
 type ExportType = ExportQuestionType;
@@ -26,6 +28,7 @@ interface AppServices {
     exams: ParsedExam[],
     groups?: QuestionGroup[],
     answers?: AnswerItem[],
+    transcripts?: ListeningTranscript[],
   ): Promise<ExportedDocx>;
   download(blob: Blob, fileName: string): void;
   print(): void;
@@ -78,6 +81,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
   const services = { ...defaultServices, ...overrides };
   let result: BatchResult | undefined;
   let questions: ClassifiedQuestion[] = [];
+  let transcriptByGroupId = new Map<string, ListeningTranscript>();
   let selectedType: ExportType = 'choice';
   let busy = false;
   let status = '';
@@ -218,7 +222,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
         <footer class="question-tools">
           <label>题型
             <select data-action="type" data-id="${escapeHtml(question.id)}">
-              ${(['choice', 'fill', 'reading', 'cloze', 'unknown'] as QuestionType[])
+              ${(['choice', 'fill', 'reading', 'cloze', 'listening', 'unknown'] as QuestionType[])
                 .map((type) => `<option value="${type}" ${question.type === type ? 'selected' : ''}>${TYPE_LABELS[type]}</option>`)
                 .join('')}
             </select>
@@ -248,7 +252,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
 
   const renderSelectedQuestionList = (): string => {
     const selectedQuestions = questions.filter((question) => question.type === selectedType);
-    if (selectedType !== 'reading' && selectedType !== 'cloze') {
+    if (!isEnglishQuestionType(selectedType)) {
       return selectedQuestions
         .map((question) => renderQuestionCard(
           question,
@@ -271,6 +275,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
           group,
           groupIndex,
           questions: members,
+          hasTranscript: transcriptByGroupId.has(group.id),
           renderMaterial: () => renderGroupMaterial(group),
           renderQuestion: (question) => renderQuestionCard(
             question,
@@ -316,14 +321,22 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       .join('')}</section>`;
   };
 
-  const renderExportPanel = () => `
+  const renderExportPanel = () => {
+    const listeningGroups = (result?.groups ?? []).filter((group) => group.type === 'listening');
+    const matchedTranscriptCount = listeningGroups.filter((group) => transcriptByGroupId.has(group.id)).length;
+    const transcriptSummary = selectedType === 'listening'
+      ? `<div class="answer-match-summary transcript-match-summary"><span>已匹配听力原文</span><b>${matchedTranscriptCount} / ${listeningGroups.length}</b></div>`
+      : '';
+    return `
     <aside class="export-panel">
-      <div><span class="eyebrow">输出汇总</span><h2>导出${TYPE_LABELS[selectedType]}</h2><p>文章只保留一次，小题从 1 连续编号；已匹配的答案解析统一置于文末。</p></div>
+      <div><span class="eyebrow">输出汇总</span><h2>导出${TYPE_LABELS[selectedType]}</h2><p>文章只保留一次，小题从 1 连续编号；已匹配的答案解析统一置于文末。${selectedType === 'listening' ? '已匹配的听力原文置于答案解析之后。' : ''}</p></div>
       <div class="answer-match-summary"><span>已匹配答案</span><b>${questions.filter((question) => question.type === selectedType && question.answerId).length} / ${counts()[selectedType]}</b></div>
+      ${transcriptSummary}
       <div class="export-row"><span><b>${TYPE_LABELS[selectedType]}</b><small>${counts()[selectedType]} 题</small></span><button data-export="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>导出 Word</button><button class="ghost-button" data-print="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>打印 PDF</button></div>
       ${exportMessage ? `<p class="export-message" role="status">${escapeHtml(exportMessage)}</p>` : ''}
     </aside>
-  `;
+    `;
+  };
 
   const renderPrintSheet = () => {
     const printable = questions.filter((question) => question.type === printType);
@@ -340,7 +353,8 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       )} · 原题 ${escapeHtml(question.originalNumber)}</span></h2>${renderQuestionBody(question, true)}</article>`;
     };
     const groups = (result?.groups ?? []).filter((group) => group.type === printType);
-    const groupedBody = (printType === 'reading' || printType === 'cloze') && groups.length
+    const groupedQuestionIds = new Set<string>();
+    const groupedBody = isEnglishQuestionType(printType)
       ? groups.map((group, groupIndex) => {
           const exam = examById(group.sourceId);
           const material = exam
@@ -352,9 +366,14 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
           const members = group.questionIds
             .map((id) => printableById.get(id))
             .filter((question): question is ClassifiedQuestion => Boolean(question));
-          return `<section class="print-passage"><h2>${printType === 'reading' ? '阅读' : '完形'} ${groupIndex + 1}</h2>${material}${members.map((question, index) => printQuestion(question, index + 1)).join('')}</section>`;
+          if (!members.length) return '';
+          for (const member of members) groupedQuestionIds.add(member.id);
+          return `<section class="print-passage"><h2>${groupLabels[group.type]} ${groupIndex + 1}</h2>${material}${members.map((question, index) => printQuestion(question, index + 1)).join('')}</section>`;
         }).join('')
-      : printable.map((question, index) => printQuestion(question, index + 1)).join('');
+      : '';
+    const ungroupedBody = printable
+      .map((question, index) => groupedQuestionIds.has(question.id) ? '' : printQuestion(question, index + 1))
+      .join('');
     const answerBody = printable
       .filter((question) => answerByQuestionId.has(question.id))
       .map((question, index) => {
@@ -364,10 +383,23 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
           : answer.text;
         return `<p><b>${question.outputNumber ?? index + 1}.</b> ${escapeHtml(text)}</p>`;
       }).join('');
+    const transcriptBody = printType === 'listening'
+      ? groups.map((group, groupIndex) => {
+          const transcript = transcriptByGroupId.get(group.id);
+          const exam = transcript && examById(transcript.sourceId);
+          if (!transcript || !exam) return '';
+          const body = Array.from(
+            { length: transcript.endBlock - transcript.startBlock },
+            (_, index) => renderBlock(exam, transcript.startBlock + index, true),
+          ).join('');
+          return `<section><h3>${groupLabels[group.type]} ${groupIndex + 1}</h3>${body}</section>`;
+        }).join('')
+      : '';
     return `<section class="print-sheet">
       <h1>${TYPE_LABELS[printType]}汇总</h1>
-      ${groupedBody}
+      ${groupedBody}${ungroupedBody}
       ${answerBody ? `<section class="print-answers"><h2>答案与解析</h2>${answerBody}</section>` : ''}
+      ${transcriptBody ? `<section class="print-listening-transcripts"><h2>听力原文</h2>${transcriptBody}</section>` : ''}
     </section>`;
   };
 
@@ -413,7 +445,10 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
         questions = renumberAllTypes(
           updateQuestionType(questions, select.dataset.id ?? '', nextType),
         ).questions;
-        if (nextType !== 'unknown' && nextType !== 'solution') selectedType = nextType;
+        if (nextType !== 'unknown' && nextType !== 'solution') {
+          selectType(nextType);
+          return;
+        }
         render();
       });
     });
@@ -498,6 +533,9 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       releaseObjectUrls();
       result = await services.importDocuments(files);
       questions = result.questions;
+      transcriptByGroupId = new Map(
+        result.transcripts.flatMap((transcript) => transcript.groupId ? [[transcript.groupId, transcript]] : []),
+      );
       status = `已读取 ${result.exams.length} 份试卷，识别 ${questions.length} 道题。`;
     } catch (error) {
       status = error instanceof Error ? error.message : '读取失败';
@@ -512,7 +550,9 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     exportMessage = `正在生成${TYPE_LABELS[type]}汇总…`;
     render();
     try {
-      const exported = await services.exportCategory(type, questions, result.exams, result.groups, result.answers);
+      const exported = await services.exportCategory(
+        type, questions, result.exams, result.groups, result.answers, result.transcripts,
+      );
       const buffer = exported.bytes.buffer.slice(
         exported.bytes.byteOffset,
         exported.bytes.byteOffset + exported.bytes.byteLength,
