@@ -255,3 +255,27 @@ describe('listening groups', () => {
     expect(result.questions[1].groupId).toBeUndefined();
   });
 });
+
+test('reviews orphan prompts through the end of their material without crossing a section boundary', () => {
+  const exam = examWith([
+    block(0, '英语听力'),
+    block(1, 'Talk 1'),
+    block(2, '1. First question'),
+    block(3, 'Talk 2'),
+    block(4, 'Extra material for talk two'),
+    block(5, 'Talk 3'),
+    block(6, 'Extra material for talk three'),
+    block(7, 'Reading Comprehension'),
+    block(8, '2. Reading question'),
+  ]);
+  const result = groupListeningQuestions(exam, [
+    question('q1', '1', 2, 7),
+    { ...question('q2', '2', 8, 9), type: 'reading', sectionType: 'reading', sectionTitle: 'Reading Comprehension' },
+  ]);
+  expect(result.groups.map(({ questionIds }) => questionIds)).toEqual([['q1']]);
+  expect(result.questions[0].endBlock).toBe(3);
+  expect(result.reviewItems).toMatchObject([
+    { startBlock: 3, endBlock: 5, reason: '听力材料标记后未找到可关联的小题' },
+    { startBlock: 5, endBlock: 7, reason: '听力材料标记后未找到可关联的小题' },
+  ]);
+});

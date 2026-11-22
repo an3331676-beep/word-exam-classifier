@@ -84,9 +84,9 @@ function groupSection(
 ): void {
   const sourceId = exam.source.id;
   const { startBlock: firstSectionBlock, questions: listening } = section;
-  const lastQuestion = listening.at(-1)!;
+  const sectionEndBlock = listening.at(-1)!.endBlock;
   const markers = exam.blocks
-    .filter((block) => block.index >= firstSectionBlock && block.index < lastQuestion.endBlock)
+    .filter((block) => block.index >= firstSectionBlock && block.index < sectionEndBlock)
     .flatMap((block) => {
       const marker = detectListeningGroupMarker(block.text, block.index);
       return marker ? [marker] : [];
@@ -139,7 +139,7 @@ function groupSection(
 
   const starts = [{ index: firstSectionBlock, label: '' }, ...markers];
   for (const [index, marker] of starts.entries()) {
-    const nextStart = starts[index + 1]?.index ?? lastQuestion.endBlock;
+    const nextStart = starts[index + 1]?.index ?? sectionEndBlock;
     const nearby = listening.filter((question) => question.startBlock >= marker.index && question.startBlock < nextStart);
     for (const question of nearby) question.endBlock = Math.min(question.endBlock, nextStart);
 
@@ -155,13 +155,13 @@ function groupSection(
           return originalNumber >= marker.start && originalNumber <= marker.end;
         })
       : nearby;
-    if (hasRange(marker) && members.length === 0) {
+    if (members.length === 0) {
       reviewItems.push({
-        id: `${sourceId}:listening:unmatched-range:${marker.index}`,
+        id: `${sourceId}:listening:${hasRange(marker) ? 'unmatched-range' : 'orphan-marker'}:${marker.index}`,
         sourceId,
         startBlock: marker.index,
         endBlock: Math.max(materialEndBlock, marker.index + 1),
-        reason: '听力材料标记的题号范围未匹配到小题',
+        reason: hasRange(marker) ? '听力材料标记的题号范围未匹配到小题' : '听力材料标记后未找到可关联的小题',
       });
     }
     addGroup(members, marker.index, materialEndBlock, marker.label);

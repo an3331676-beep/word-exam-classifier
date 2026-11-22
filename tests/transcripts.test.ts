@@ -132,3 +132,32 @@ test('reviews both transcripts when they claim the same exact group', () => {
   expect(result.transcripts.map((item) => item.groupId)).toEqual([undefined, undefined]);
   expect(result.reviewItems).toHaveLength(2);
 });
+
+test('preserves unmarked text that precedes the first recognized marker', () => {
+  const parsed = parseListeningTranscripts('paper', [
+    block(9, 'W: An opening exchange.'),
+    ...exam.blocks,
+  ]);
+  expect(parsed.map(({ startBlock, endBlock }) => [startBlock, endBlock])).toEqual([
+    [9, 10], [10, 12], [12, 14],
+  ]);
+  expect(parsed[0].issues).toContain('听力原文缺少题组标记');
+  const result = associateListeningTranscripts(parsed, groups, questions, [exam]);
+  expect(result.transcripts.map((item) => item.groupId)).toEqual([undefined, 'g1', 'g2']);
+  expect(result.reviewItems).toMatchObject([{ startBlock: 9, endBlock: 10, reason: '听力原文无法唯一关联到题组' }]);
+});
+
+test('blocks positional fallback for every listening group in a source with group issues', () => {
+  const [first, second] = parseListeningTranscripts('paper', [
+    block(10, 'Conversation 1'),
+    block(11, 'Conversation 2'),
+  ]);
+  const result = associateListeningTranscripts(
+    [first, second],
+    [groups[0], { ...groups[1], issues: ['未识别到独立的听力材料标记'] }],
+    questions,
+    [],
+  );
+  expect(result.transcripts.map((item) => item.groupId)).toEqual([undefined, undefined]);
+  expect(result.reviewItems).toHaveLength(2);
+});

@@ -17,23 +17,20 @@ export function parseListeningTranscripts(sourceId: string, blocks: Block[]): Li
     return marker ? [marker] : [];
   });
   const endBlock = lastBlock.index + 1;
-  if (!markers.length) {
-    return [{
-      id: `${sourceId}:transcript:1`,
-      sourceId,
-      startBlock: blocks[0].index,
-      endBlock,
-      issues: ['听力原文缺少题组标记'],
-    }];
-  }
+  const firstMarker = markers[0]?.index ?? endBlock;
+  const hasUnmarkedContent = blocks.some((block) => block.index < firstMarker
+    && (block.text.trim() || block.relationshipIds.length || block.hasFormula || block.kind === 'table'));
+  const starts = !markers.length || hasUnmarkedContent
+    ? [{ index: blocks[0].index, label: undefined }, ...markers]
+    : markers;
 
-  return markers.map((marker, index) => ({
+  return starts.map((marker, index) => ({
     id: `${sourceId}:transcript:${index + 1}`,
     sourceId,
-    originalLabel: marker.label,
+    ...(marker.label ? { originalLabel: marker.label } : {}),
     startBlock: marker.index,
-    endBlock: markers[index + 1]?.index ?? endBlock,
-    issues: [],
+    endBlock: starts[index + 1]?.index ?? endBlock,
+    issues: marker.label ? [] : ['听力原文缺少题组标记'],
   }));
 }
 
@@ -108,12 +105,14 @@ export function associateListeningTranscripts(
     assignUniqueGroups(exact, claimed);
     assignUniqueGroups(ranges, claimed);
 
-    if (sourceTranscripts.length !== sourceGroups.length || sourceTranscripts.some((item) => item.issues.length)) {
+    if (sourceTranscripts.length !== sourceGroups.length
+      || sourceTranscripts.some((item) => item.issues.length)
+      || sourceGroups.some((group) => group.issues.length)) {
       continue;
     }
     for (const [index, transcript] of sourceTranscripts.entries()) {
       const group = sourceGroups[index];
-      if (exact.has(transcript) || ranges.has(transcript) || group.issues.length || claimed.has(group.id)) continue;
+      if (exact.has(transcript) || ranges.has(transcript) || claimed.has(group.id)) continue;
       transcript.groupId = group.id;
       claimed.add(group.id);
     }
