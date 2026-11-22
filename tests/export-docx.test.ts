@@ -83,4 +83,78 @@ describe('exportCategoryDocx', () => {
     expect(documentXml).toContain('1. A 解析');
     expect(documentXml).not.toContain('<w:numId');
   });
+
+  test('exports listening groups with continuous numbers and transcripts after answers', async () => {
+    const firstPrompt = '听下面一段对话，回答第6至7题';
+    const secondPrompt = '听下面一段独白，回答第12题';
+    const first = await createDocxFixture([
+      { text: '英语听力' },
+      { text: firstPrompt },
+      { text: '6. First question' },
+      { text: '7. Second question' },
+      { text: '参考答案' },
+      { text: '6. A' },
+      { text: '7. B' },
+      { text: '听力原文' },
+      { text: firstPrompt },
+      { text: 'M: First transcript.' },
+      { text: 'W: First reply.' },
+    ]);
+    const second = await createDocxFixture([
+      { text: '英语听力' },
+      { text: secondPrompt },
+      { text: '12. Third question' },
+      { text: '听力原文' },
+      { text: secondPrompt },
+      { text: 'W: Second transcript.' },
+      { kind: 'table', text: 'Second transcript table' },
+      { text: '参考答案' },
+      { text: '12. C' },
+    ]);
+    const result = await importBatch([
+      { name: '第一卷.docx', arrayBuffer: async () => new Uint8Array(first).buffer },
+      { name: '第二卷.docx', arrayBuffer: async () => new Uint8Array(second).buffer },
+    ]);
+
+    const exported = await exportCategoryDocx(
+      'listening',
+      result.questions,
+      result.exams,
+      result.groups,
+      result.answers,
+      [...result.transcripts].reverse(),
+    );
+    const zip = await JSZip.loadAsync(exported.bytes);
+    const xml = await zip.file('word/document.xml')!.async('string');
+
+    expect(Array.from(xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g), ([, text]) => text)).toEqual([
+      '英语听力汇总',
+      '听力 1',
+      firstPrompt,
+      '1. First question',
+      '2. Second question',
+      '听力 2',
+      secondPrompt,
+      '3. Third question',
+      '答案与解析',
+      '听力 1',
+      '1. A',
+      '2. B',
+      '听力 2',
+      '3. C',
+      '听力原文',
+      '听力 1',
+      firstPrompt,
+      'M: First transcript.',
+      'W: First reply.',
+      '听力 2',
+      secondPrompt,
+      'W: Second transcript.',
+      'Second transcript table',
+    ]);
+    expect(xml).toMatch(/<w:p><w:pPr><w:pageBreakBefore\/>(?:(?!<\/w:p>).)*听力原文/);
+    expect(xml).toMatch(/<w:tbl(?: [^>]*)?>.*Second transcript table.*<\/w:tbl>/);
+    expect(exported.questionCount).toBe(3);
+    expect(exported.warnings).toEqual([]);
+  });
 });

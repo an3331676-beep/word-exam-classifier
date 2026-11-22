@@ -4,6 +4,7 @@ import type {
   ClassifiedQuestion,
   DocumentResource,
   ExportQuestionType,
+  ListeningTranscript,
   ParsedExam,
   QuestionGroup,
 } from './model';
@@ -83,8 +84,29 @@ function sanitizeBlockXml(
   return Array.from(root.children).map((child) => new XMLSerializer().serializeToString(child)).join('');
 }
 
-function textParagraph(text: string, style = ''): string {
-  return `<w:p>${style}<w:r><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+function textParagraph(text: string, paragraphStyle = '', runStyle = ''): string {
+  return `<w:p>${paragraphStyle}<w:r>${runStyle}<w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+function groupLabel(type: QuestionGroup['type'], index: number): string {
+  const prefix = type === 'reading' ? '阅读' : type === 'cloze' ? '完形' : '听力';
+  return `${prefix} ${index + 1}`;
+}
+
+function sectionHeading(text: string): string {
+  return textParagraph(
+    text,
+    '<w:pPr><w:pageBreakBefore/><w:spacing w:after="180"/></w:pPr>',
+    '<w:rPr><w:b/><w:sz w:val="30"/></w:rPr>',
+  );
+}
+
+function groupSubheading(text: string): string {
+  return textParagraph(
+    text,
+    '<w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/></w:pPr>',
+    '<w:rPr><w:b/></w:rPr>',
+  );
 }
 
 export async function exportCategoryDocx(
@@ -93,6 +115,7 @@ export async function exportCategoryDocx(
   exams: ParsedExam[],
   groups: QuestionGroup[] = [],
   answers: AnswerItem[] = [],
+  transcripts: ListeningTranscript[] = [],
 ): Promise<ExportedDocx> {
   const questions = allQuestions.filter((question) => question.type === type);
   const examsById = new Map(exams.map((exam) => [exam.source.id, exam]));
@@ -160,7 +183,7 @@ export async function exportCategoryDocx(
     renderedQuestionIds.add(question.id);
   };
 
-  const isGroupedType = type === 'reading' || type === 'cloze';
+  const isGroupedType = type === 'reading' || type === 'cloze' || type === 'listening';
   const typeGroups = groups.filter((group) => group.type === type);
   if (isGroupedType && typeGroups.length > 0) {
     for (const [groupIndex, group] of typeGroups.entries()) {
@@ -170,8 +193,9 @@ export async function exportCategoryDocx(
       if (groupQuestions.length === 0) continue;
       bodyParts.push(
         textParagraph(
-          `${type === 'reading' ? '阅读' : '完形'} ${groupIndex + 1}`,
-          '<w:pPr><w:spacing w:before="320" w:after="120"/><w:keepNext/></w:pPr><w:rPr><w:b/><w:sz w:val="26"/></w:rPr>',
+          groupLabel(type, groupIndex),
+          '<w:pPr><w:keepNext/><w:spacing w:before="320" w:after="120"/></w:pPr>',
+          '<w:rPr><w:b/><w:sz w:val="26"/></w:rPr>',
         ),
       );
       const exam = examsById.get(group.sourceId);
@@ -198,28 +222,35 @@ export async function exportCategoryDocx(
     bodyParts.push(textParagraph(`${outputNumber}. ${stripAnswerNumber(answer)}`));
   };
   if (mappedAnswers.length > 0) {
-    bodyParts.push(
-      textParagraph(
-        '答案与解析',
-        '<w:pPr><w:pageBreakBefore/><w:spacing w:after="180"/></w:pPr><w:rPr><w:b/><w:sz w:val="30"/></w:rPr>',
-      ),
-    );
+    bodyParts.push(sectionHeading('答案与解析'));
     if (isGroupedType && typeGroups.length > 0) {
       for (const [groupIndex, group] of typeGroups.entries()) {
         const groupQuestions = group.questionIds
           .map((id) => questionById.get(id))
           .filter((question): question is ClassifiedQuestion => Boolean(question));
         if (!groupQuestions.some((question) => answerByQuestionId.has(question.id))) continue;
-        bodyParts.push(
-          textParagraph(
-            `${type === 'reading' ? '阅读' : '完形'} ${groupIndex + 1}`,
-            '<w:pPr><w:spacing w:before="240" w:after="80"/><w:keepNext/></w:pPr><w:rPr><w:b/></w:rPr>',
-          ),
-        );
+        bodyParts.push(groupSubheading(groupLabel(type, groupIndex)));
         for (const question of groupQuestions) renderAnswer(question);
       }
     } else {
       for (const question of questions) renderAnswer(question);
+    }
+  }
+
+  if (type === 'listening') {
+    const transcriptsByGroup = new Map(transcripts.map((transcript) => [transcript.groupId, transcript]));
+    const matchedTranscripts = typeGroups.flatMap((group, index) => {
+      const transcript = transcriptsByGroup.get(group.id);
+      return transcript ? [{ transcript, index }] : [];
+    });
+    if (matchedTranscripts.length) {
+      bodyParts.push(sectionHeading('听力原文'));
+      for (const { transcript, index } of matchedTranscripts) {
+        bodyParts.push(groupSubheading(groupLabel(type, index)));
+        const exam = examsById.get(transcript.sourceId);
+        if (exam) renderBlocks(exam, transcript.startBlock, transcript.endBlock);
+        else warnings.push(`找不到听力原文 ${transcript.id} 的来源文档`);
+      }
     }
   }
 
