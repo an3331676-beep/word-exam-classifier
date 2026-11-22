@@ -59,44 +59,42 @@ export function associateAnswers(
 ): { answers: AnswerItem[]; questions: ClassifiedQuestion[]; reviewItems: ReviewItem[] } {
   const answers = inputAnswers.map((answer) => ({ ...answer, issues: [...answer.issues] }));
   const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
-  const questionById = new Map(questions.map((question) => [question.id, question]));
   const groupById = new Map(groups.map((group) => [group.id, group]));
-  const matched = new Set<string>();
-  const reviewItems: ReviewItem[] = [];
+  const exactMatches: Array<{ answer: AnswerItem; candidates: ClassifiedQuestion[] }> = [];
+  const remainingAnswers: typeof exactMatches = [];
 
   for (const answer of answers) {
-    let candidates: ClassifiedQuestion[] = [];
-    if (!answer.issues.includes('答案编号重复')) {
-      if (answer.originalNumber) {
-        candidates = questions.filter(
-          (question) => question.sourceId === answer.sourceId
-            && question.originalNumber === answer.originalNumber
-            && !matched.has(question.id),
-        );
-      } else {
-        candidates = questions.filter(
-          (question) => question.sourceId === answer.sourceId && !matched.has(question.id),
-        );
-      }
-
-      if (answer.groupLabel) {
-        const expected = normalized(answer.groupLabel);
-        const labeledCandidates = candidates.filter((question) => {
-          const group = question.groupId ? groupById.get(question.groupId) : undefined;
-          return normalized(group?.originalLabel) === expected;
-        });
-        const uniqueListeningFallback = answer.originalNumber
-          && labeledCandidates.length === 0
-          && candidates.length === 1
-          && candidates[0].type === 'listening'
-          && detectListeningGroupMarker(answer.groupLabel);
-        if (!uniqueListeningFallback) candidates = labeledCandidates;
-      }
-      if (!answer.originalNumber && candidates.length > 0) candidates = [candidates[0]];
+    const candidates = answer.issues.includes('答案编号重复') ? [] : questions.filter(
+      (question) => question.sourceId === answer.sourceId
+        && (!answer.originalNumber || question.originalNumber === answer.originalNumber),
+    );
+    if (!answer.groupLabel) {
+      remainingAnswers.push({ answer, candidates });
+      continue;
     }
 
-    if (candidates.length === 1) {
-      const question = questionById.get(candidates[0].id)!;
+    const expected = normalized(answer.groupLabel);
+    const labeledCandidates = candidates.filter((question) => {
+      const group = question.groupId ? groupById.get(question.groupId) : undefined;
+      return normalized(group?.originalLabel) === expected;
+    });
+    if (labeledCandidates.length) {
+      exactMatches.push({ answer, candidates: labeledCandidates });
+      continue;
+    }
+
+    const fallback = answer.originalNumber && detectListeningGroupMarker(answer.groupLabel)
+      ? candidates.filter((question) => question.type === 'listening')
+      : [];
+    remainingAnswers.push({ answer, candidates: fallback.length === 1 ? fallback : [] });
+  }
+
+  const matched = new Set<string>();
+  const reviewByAnswer = new Map<AnswerItem, ReviewItem>();
+  for (const { answer, candidates } of [...exactMatches, ...remainingAnswers]) {
+    const available = candidates.filter((question) => !matched.has(question.id));
+    if (available.length === 1 || (!answer.originalNumber && available.length > 0)) {
+      const question = available[0];
       answer.questionId = question.id;
       question.answerId = answer.id;
       matched.add(question.id);
@@ -105,7 +103,7 @@ export function associateAnswers(
 
     const reason = answer.issues.includes('答案编号重复') ? '答案编号重复' : '答案无法唯一关联到小题';
     if (!answer.issues.includes(reason)) answer.issues.push(reason);
-    reviewItems.push({
+    reviewByAnswer.set(answer, {
       id: `${answer.id}:review`,
       sourceId: answer.sourceId,
       startBlock: answer.startBlock,
@@ -113,5 +111,6 @@ export function associateAnswers(
       reason,
     });
   }
+  const reviewItems = answers.map((answer) => reviewByAnswer.get(answer)).filter((item) => item !== undefined);
   return { answers, questions, reviewItems };
 }

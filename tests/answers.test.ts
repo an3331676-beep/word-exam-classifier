@@ -111,4 +111,35 @@ describe('answers', () => {
     expect(ambiguous.answers[0].questionId).toBeUndefined();
     expect(ambiguous.reviewItems).toHaveLength(1);
   });
+
+  test.each([
+    { scenario: 'an earlier fallback competes with a later exact group label', fallbackFirst: true, groupCount: 1 },
+    { scenario: 'another group has the same original number', fallbackFirst: false, groupCount: 2 },
+  ])('reviews a mismatched listening label when $scenario', ({ fallbackFirst, groupCount }) => {
+    const listeningGroups: QuestionGroup[] = groups.slice(0, groupCount).map((group, index) => ({
+      ...group,
+      type: 'listening',
+      originalLabel: `Talk ${index + 1}`,
+      questionIds: [`q6-${index + 1}`],
+    }));
+    const listeningQuestions: ClassifiedQuestion[] = listeningGroups.map((group, index) => ({
+      ...questions[index],
+      id: group.questionIds[0],
+      originalNumber: '6',
+      groupId: group.id,
+      type: 'listening',
+    }));
+    const exact = ['Talk 1', '6. B'];
+    const fallback = ['Conversation 1', '6. A'];
+    const lines = fallbackFirst ? [...fallback, ...exact] : [...exact, ...fallback];
+    const answers = parseAnswerBlocks('paper', lines.map((line, index) => answerBlock(10 + index, line)));
+
+    const mapped = associateAnswers(answers, listeningQuestions, listeningGroups);
+    const exactAnswer = mapped.answers.find((answer) => answer.text === '6. B');
+    const fallbackAnswer = mapped.answers.find((answer) => answer.text === '6. A');
+
+    expect(exactAnswer).toMatchObject({ questionId: 'q6-1' });
+    expect(fallbackAnswer?.questionId).toBeUndefined();
+    expect(mapped.reviewItems).toEqual([expect.objectContaining({ id: `${fallbackAnswer?.id}:review` })]);
+  });
 });
