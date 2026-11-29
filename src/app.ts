@@ -41,6 +41,8 @@ const TYPE_LABELS: Record<QuestionType, string> = {
   reading: '英语阅读理解',
   cloze: '英语完形填空',
   listening: '英语听力',
+  seven_choose_five: '七选五',
+  writing: '作文',
   unknown: '待定',
 };
 
@@ -141,6 +143,8 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       reading: 0,
       cloze: 0,
       listening: 0,
+      seven_choose_five: 0,
+      writing: 0,
       unknown: 0,
     };
     for (const question of questions) byType[question.type] += 1;
@@ -207,14 +211,21 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     );
     const next = questions[globalIndex + 1];
     const canMerge = next?.sourceId === question.sourceId && next.startBlock === question.endBlock;
+    const subTypeChip = question.type === 'seven_choose_five' && question.subType
+      ? `<span class="source-chip">${question.subType === 'dialogue_7_of_5' ? '补全对话' : '阅读七选五'}</span>`
+      : '';
+    const originalNumberChip = question.originalNumber
+      ? `<span class="source-chip">原题 ${escapeHtml(question.originalNumber)}</span>`
+      : '<span class="source-chip">无原题号</span>';
     return `
       <article class="question-card type-${question.type}" data-question-id="${escapeHtml(question.id)}" data-question-type="${question.type}">
         <header class="question-meta">
           <div>
             <span class="type-chip">${TYPE_LABELS[question.type]}</span>
             ${question.outputNumber ? `<span class="number-chip">第 ${question.outputNumber} 题</span>` : ''}
+            ${subTypeChip}
             <span class="source-chip">${escapeHtml(exam?.source.fileName ?? question.sourceId)}</span>
-            <span class="source-chip">原题 ${escapeHtml(question.originalNumber)}</span>
+            ${originalNumberChip}
           </div>
           <span class="block-range">段落 ${question.startBlock + 1}—${question.endBlock}</span>
         </header>
@@ -222,7 +233,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
         <footer class="question-tools">
           <label>题型
             <select data-action="type" data-id="${escapeHtml(question.id)}">
-              ${(['choice', 'fill', 'reading', 'cloze', 'listening', 'unknown'] as QuestionType[])
+              ${(['choice', 'fill', 'reading', 'cloze', 'listening', 'seven_choose_five', 'writing', 'unknown'] as QuestionType[])
                 .map((type) => `<option value="${type}" ${question.type === type ? 'selected' : ''}>${TYPE_LABELS[type]}</option>`)
                 .join('')}
             </select>
@@ -327,10 +338,13 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     const transcriptSummary = selectedType === 'listening'
       ? `<div class="answer-match-summary transcript-match-summary"><span>已匹配听力原文</span><b>${matchedTranscriptCount} / ${listeningGroups.length}</b></div>`
       : '';
+    const matchedAnswerCount = questions.filter(
+      (question) => question.type === selectedType && Boolean(question.answerId || question.answerIds?.length),
+    ).length;
     return `
     <aside class="export-panel">
       <div><span class="eyebrow">输出汇总</span><h2>导出${TYPE_LABELS[selectedType]}</h2><p>文章只保留一次，小题从 1 连续编号；已匹配的答案解析统一置于文末。${selectedType === 'listening' ? '已匹配的听力原文置于答案解析之后。' : ''}</p></div>
-      <div class="answer-match-summary"><span>已匹配答案</span><b>${questions.filter((question) => question.type === selectedType && question.answerId).length} / ${counts()[selectedType]}</b></div>
+      <div class="answer-match-summary"><span>已匹配答案</span><b>${matchedAnswerCount} / ${counts()[selectedType]}</b></div>
       ${transcriptSummary}
       <div class="export-row"><span><b>${TYPE_LABELS[selectedType]}</b><small>${counts()[selectedType]} 题</small></span><button data-export="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>导出 Word</button><button class="ghost-button" data-print="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>打印 PDF</button></div>
       ${exportMessage ? `<p class="export-message" role="status">${escapeHtml(exportMessage)}</p>` : ''}
@@ -341,16 +355,19 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
   const renderPrintSheet = () => {
     const printable = questions.filter((question) => question.type === printType);
     const printableById = new Map(printable.map((question) => [question.id, question]));
-    const answerByQuestionId = new Map(
-      (result?.answers ?? [])
-        .filter((answer) => answer.questionId && printableById.has(answer.questionId))
-        .map((answer) => [answer.questionId!, answer]),
-    );
+    const answersByQuestionId = new Map<string, AnswerItem[]>();
+    for (const answer of result?.answers ?? []) {
+      if (!answer.questionId || !printableById.has(answer.questionId)) continue;
+      const list = answersByQuestionId.get(answer.questionId) ?? [];
+      list.push(answer);
+      answersByQuestionId.set(answer.questionId, list);
+    }
     const printQuestion = (question: ClassifiedQuestion, fallback: number) => {
       const exam = examById(question.sourceId);
+      const origLabel = question.originalNumber ? ` · 原题 ${escapeHtml(question.originalNumber)}` : '';
       return `<article class="print-question"><h2>${question.outputNumber ?? fallback}. <span>${escapeHtml(
         exam?.source.fileName ?? question.sourceId,
-      )} · 原题 ${escapeHtml(question.originalNumber)}</span></h2>${renderQuestionBody(question, true)}</article>`;
+      )}${origLabel}</span></h2>${renderQuestionBody(question, true)}</article>`;
     };
     const groups = (result?.groups ?? []).filter((group) => group.type === printType);
     const groupedQuestionIds = new Set<string>();
@@ -375,13 +392,23 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
       .map((question, index) => groupedQuestionIds.has(question.id) ? '' : printQuestion(question, index + 1))
       .join('');
     const answerBody = printable
-      .filter((question) => answerByQuestionId.has(question.id))
+      .filter((question) => answersByQuestionId.has(question.id))
       .map((question, index) => {
-        const answer = answerByQuestionId.get(question.id)!;
+        const list = answersByQuestionId.get(question.id)!;
+        const outputNum = question.outputNumber ?? index + 1;
+        if (question.type === 'seven_choose_five') {
+          return `<div class="print-answer-group"><h3>七选五 ${outputNum}</h3>${list.map((answer) => `<p>${escapeHtml(answer.text)}</p>`).join('')}</div>`;
+        }
+        if (question.type === 'writing') {
+          return `<div class="print-answer-group"><h3>作文 ${outputNum}</h3>${list
+            .map((answer) => `<p>${escapeHtml(answer.text).replaceAll('\n', '<br />')}</p>`)
+            .join('')}</div>`;
+        }
+        const answer = list[0];
         const text = answer.originalNumber
           ? answer.text.replace(new RegExp(`^${answer.originalNumber}\\s*[.、)）]\\s*`), '')
           : answer.text;
-        return `<p><b>${question.outputNumber ?? index + 1}.</b> ${escapeHtml(text)}</p>`;
+        return `<p><b>${outputNum}.</b> ${escapeHtml(text)}</p>`;
       }).join('');
     const transcriptBody = printType === 'listening'
       ? groups.map((group, groupIndex) => {
@@ -571,7 +598,8 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     }
     render();
   };
-const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
+
+  const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
 
   const handleBridgeMessage = async (event: MessageEvent) => {
     if (window.parent === window || event.source !== window.parent) return;
@@ -646,6 +674,7 @@ const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
           result.exams,
           result.groups,
           result.answers,
+          result.transcripts,
         );
         const buffer = exported.bytes.buffer.slice(
           exported.bytes.byteOffset,
@@ -676,7 +705,7 @@ const BRIDGE_CHANNEL = 'english-assistant-exam-bridge';
     }
   };
 
-   window.addEventListener('message', handleBridgeMessage);
+  window.addEventListener('message', handleBridgeMessage);
 
   render();
 

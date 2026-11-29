@@ -29,7 +29,7 @@ export function classifyQuestion(draft: QuestionDraft, blocks: Block[]): Classif
     };
   }
   if (draft.sectionType === 'unsupported') {
-    return { ...draft, type: 'unknown', reason: `栏目“${draft.sectionTitle ?? '其他题型'}”不在三类范围内` };
+    return { ...draft, type: 'unknown', reason: `栏目“${draft.sectionTitle ?? '其他题型'}”不在支持导出的题型范围内` };
   }
 
   const text = blocks.map((block) => block.text).join(' ');
@@ -42,6 +42,8 @@ export function classifyQuestion(draft: QuestionDraft, blocks: Block[]): Classif
       reading: '依据阅读理解栏目',
       cloze: '依据完形填空栏目',
       listening: '依据英语听力栏目',
+      seven_choose_five: '依据七选五栏目',
+      writing: '依据作文栏目',
     };
     return { ...draft, type: signals[0], reason: labels[signals[0] as Exclude<QuestionType, 'unknown'>] };
   }

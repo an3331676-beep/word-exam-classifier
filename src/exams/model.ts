@@ -1,6 +1,14 @@
 export type PassageQuestionType = 'reading' | 'cloze';
 export type EnglishQuestionType = PassageQuestionType | 'listening';
-export type QuestionType = 'choice' | 'fill' | 'solution' | EnglishQuestionType | 'unknown';
+export type StandaloneBlockQuestionType = 'seven_choose_five' | 'writing';
+export type SevenChooseFiveSubType = 'reading_7_of_5' | 'dialogue_7_of_5';
+export type QuestionType =
+  | 'choice'
+  | 'fill'
+  | 'solution'
+  | EnglishQuestionType
+  | StandaloneBlockQuestionType
+  | 'unknown';
 export type ExportQuestionType = Exclude<QuestionType, 'unknown' | 'solution'>;
 export type SectionType = Exclude<QuestionType, 'unknown'> | 'unsupported';
 
@@ -11,6 +19,10 @@ export const isPassageQuestionType = (
 export const isEnglishQuestionType = (
   type: QuestionType,
 ): type is EnglishQuestionType => isPassageQuestionType(type) || type === 'listening';
+
+export const isStandaloneBlockQuestionType = (
+  type: QuestionType,
+): type is StandaloneBlockQuestionType => type === 'seven_choose_five' || type === 'writing';
 
 export interface ExamSource {
   id: string;
@@ -56,6 +68,10 @@ export interface QuestionDraft {
   originalNumber: string;
   sectionTitle?: string;
   sectionType?: SectionType;
+  subType?: SevenChooseFiveSubType;
+  slotNumbers?: string[];
+  optionLabels?: string[];
+  textboxOptionCount?: number;
   startBlock: number;
   endBlock: number;
   issues: string[];
@@ -67,6 +83,7 @@ export interface ClassifiedQuestion extends QuestionDraft {
   groupId?: string;
   outputNumber?: number;
   answerId?: string;
+  answerIds?: string[];
 }
 
 export interface QuestionGroup {
@@ -94,6 +111,8 @@ export interface AnswerItem {
   id: string;
   sourceId: string;
   originalNumber?: string;
+  slotRange?: [number, number];
+  targetSectionType?: StandaloneBlockQuestionType;
   text: string;
   startBlock: number;
   endBlock: number;

@@ -6,29 +6,116 @@ import type {
   ClassifiedQuestion,
   QuestionGroup,
   ReviewItem,
+  StandaloneBlockQuestionType,
 } from './model';
 
 function normalized(value: string | undefined): string {
   return (value ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
+const WRITING_ANSWER_HEADING_RE =
+  /^(?:[一二三四五六七八九十]+[、.\s]*)?(?:书面表达|英语写作|写作|作文|参考范文|范文|One possible version|Possible version)(?:$|[\s:：。（(])/i;
+const SEVEN_OF_FIVE_ANSWER_HEADING_RE =
+  /^(?:[一二三四五六七八九十]+[、.\s]*)?(?:阅读七选五|七选五|补全短文|还原短文|补全对话)(?:$|[\s:：。（(])/;
+const RANGE_ANSWER_RE = /^(\d{1,3})\s*[-–—~～]\s*(\d{1,3})(?:\s*[.、:：)\s]\s*|\s+)(.*)$/;
+
 export function parseAnswerBlocks(sourceId: string, blocks: Block[]): AnswerItem[] {
   const answers: AnswerItem[] = [];
   let activeGroupLabel: string | undefined;
+  let activeStandaloneTarget: StandaloneBlockQuestionType | undefined;
+  let activeWritingAnswer: AnswerItem | undefined;
+
+  const closeWritingAnswer = () => {
+    if (!activeWritingAnswer) return;
+    answers.push(activeWritingAnswer);
+    activeWritingAnswer = undefined;
+  };
 
   for (const block of blocks) {
     const text = block.text.trim();
     if (!text && block.relationshipIds.length === 0) continue;
-    const label = detectPassageLabel(text) ?? detectListeningGroupMarker(text)?.label;
-    if (label) {
-      activeGroupLabel = label;
+
+    if (WRITING_ANSWER_HEADING_RE.test(text)) {
+      closeWritingAnswer();
+      activeGroupLabel = undefined;
+      activeStandaloneTarget = 'writing';
+      const isPureHeading = text.length <= 24 && !/(?:One possible version|Possible version)[:：]\s*\S/i.test(text);
+      if (!isPureHeading) {
+        activeWritingAnswer = {
+          id: `${sourceId}:answer:${block.index}:${answers.length + 1}`,
+          sourceId,
+          targetSectionType: 'writing',
+          text,
+          startBlock: block.index,
+          endBlock: block.index + 1,
+          issues: [...block.issues],
+        };
+      }
       continue;
     }
+
+    if (SEVEN_OF_FIVE_ANSWER_HEADING_RE.test(text) && text.length <= 40) {
+      closeWritingAnswer();
+      activeGroupLabel = text;
+      activeStandaloneTarget = 'seven_choose_five';
+      continue;
+    }
+
+    const label = detectPassageLabel(text) ?? detectListeningGroupMarker(text)?.label;
+    if (label) {
+      closeWritingAnswer();
+      activeGroupLabel = label;
+      activeStandaloneTarget = undefined;
+      continue;
+    }
+
+    if (activeStandaloneTarget === 'writing') {
+      const match = text.match(/^(\d{1,3})\s*[.、)）]\s*/);
+      if (!activeWritingAnswer) {
+        activeWritingAnswer = {
+          id: `${sourceId}:answer:${block.index}:${answers.length + 1}`,
+          sourceId,
+          ...(match && Number(match[1]) >= 30 ? { originalNumber: match[1] } : {}),
+          targetSectionType: 'writing',
+          text,
+          startBlock: block.index,
+          endBlock: block.index + 1,
+          issues: [...block.issues],
+        };
+      } else {
+        activeWritingAnswer.text = `${activeWritingAnswer.text}\n${text}`;
+        activeWritingAnswer.endBlock = block.index + 1;
+        activeWritingAnswer.issues.push(...block.issues);
+      }
+      continue;
+    }
+
+    const rangeMatch = text.match(RANGE_ANSWER_RE);
+    if (rangeMatch) {
+      const start = Number(rangeMatch[1]);
+      const end = Number(rangeMatch[2]);
+      if (end > start && end - start <= 10) {
+        answers.push({
+          id: `${sourceId}:answer:${block.index}:${answers.length + 1}`,
+          sourceId,
+          slotRange: [start, end],
+          ...(activeStandaloneTarget ? { targetSectionType: activeStandaloneTarget } : {}),
+          text,
+          startBlock: block.index,
+          endBlock: block.index + 1,
+          ...(activeGroupLabel ? { groupLabel: activeGroupLabel } : {}),
+          issues: [...block.issues],
+        });
+        continue;
+      }
+    }
+
     const match = text.match(/^(\d{1,3})\s*[.、)）]\s*/);
     answers.push({
       id: `${sourceId}:answer:${block.index}:${answers.length + 1}`,
       sourceId,
       ...(match ? { originalNumber: match[1] } : {}),
+      ...(activeStandaloneTarget ? { targetSectionType: activeStandaloneTarget } : {}),
       text,
       startBlock: block.index,
       endBlock: block.index + 1,
@@ -36,6 +123,8 @@ export function parseAnswerBlocks(sourceId: string, blocks: Block[]): AnswerItem
       issues: [...block.issues],
     });
   }
+
+  closeWritingAnswer();
 
   const byKey = new Map<string, AnswerItem[]>();
   for (const answer of answers) {
@@ -58,17 +147,75 @@ export function associateAnswers(
   groups: QuestionGroup[],
 ): { answers: AnswerItem[]; questions: ClassifiedQuestion[]; reviewItems: ReviewItem[] } {
   const answers = inputAnswers.map((answer) => ({ ...answer, issues: [...answer.issues] }));
-  const questions = inputQuestions.map((question) => ({ ...question, issues: [...question.issues] }));
+  const questions = inputQuestions.map((question) => ({
+    ...question,
+    issues: [...question.issues],
+    ...(question.answerIds ? { answerIds: [...question.answerIds] } : {}),
+  }));
   const groupById = new Map(groups.map((group) => [group.id, group]));
   const numberedExactMatches: Array<{ answer: AnswerItem; candidates: ClassifiedQuestion[] }> = [];
   const labelOnlyMatches: typeof numberedExactMatches = [];
   const remainingAnswers: typeof numberedExactMatches = [];
 
+  const linkMultiAnswer = (answer: AnswerItem, question: ClassifiedQuestion) => {
+    answer.questionId = question.id;
+    question.answerId ??= answer.id;
+    question.answerIds ??= [];
+    if (!question.answerIds.includes(answer.id)) question.answerIds.push(answer.id);
+  };
+
   for (const answer of answers) {
-    const candidates = answer.issues.includes('答案编号重复') ? [] : questions.filter(
+    if (answer.issues.includes('答案编号重复')) {
+      remainingAnswers.push({ answer, candidates: [] });
+      continue;
+    }
+
+    if (answer.targetSectionType === 'writing') {
+      const writingCandidates = questions.filter(
+        (question) => question.sourceId === answer.sourceId
+          && question.type === 'writing'
+          && (!answer.originalNumber || !question.originalNumber || question.originalNumber === answer.originalNumber),
+      );
+      if (writingCandidates.length === 1) {
+        linkMultiAnswer(answer, writingCandidates[0]);
+        continue;
+      }
+      remainingAnswers.push({ answer, candidates: writingCandidates });
+      continue;
+    }
+
+    if (answer.slotRange) {
+      const [start, end] = answer.slotRange;
+      const rangeCandidates = questions.filter((question) => {
+        if (question.sourceId !== answer.sourceId || question.type !== 'seven_choose_five') return false;
+        const slots = (question.slotNumbers ?? []).map(Number);
+        return slots.length > 0 && slots.every((slot) => slot >= start && slot <= end);
+      });
+      if (rangeCandidates.length === 1) {
+        linkMultiAnswer(answer, rangeCandidates[0]);
+        continue;
+      }
+      remainingAnswers.push({ answer, candidates: rangeCandidates });
+      continue;
+    }
+
+    const candidates = questions.filter(
       (question) => question.sourceId === answer.sourceId
         && (!answer.originalNumber || question.originalNumber === answer.originalNumber),
     );
+
+    if (candidates.length === 0 && answer.originalNumber) {
+      const sevenOfFiveCandidates = questions.filter(
+        (question) => question.sourceId === answer.sourceId
+          && question.type === 'seven_choose_five'
+          && (question.slotNumbers ?? []).includes(answer.originalNumber!),
+      );
+      if (sevenOfFiveCandidates.length === 1) {
+        linkMultiAnswer(answer, sevenOfFiveCandidates[0]);
+        continue;
+      }
+    }
+
     if (!answer.groupLabel) {
       remainingAnswers.push({ answer, candidates });
       continue;
@@ -92,7 +239,11 @@ export function associateAnswers(
     remainingAnswers.push({ answer, candidates: canMatchByNumber ? candidates : [] });
   }
 
-  const matched = new Set<string>();
+  const matched = new Set<string>(
+    questions
+      .filter((question) => question.type !== 'seven_choose_five' && Boolean(question.answerId))
+      .map((question) => question.id),
+  );
   const reviewByAnswer = new Map<AnswerItem, ReviewItem>();
   for (const { answer, candidates } of [...numberedExactMatches, ...labelOnlyMatches, ...remainingAnswers]) {
     const available = candidates.filter((question) => !matched.has(question.id));

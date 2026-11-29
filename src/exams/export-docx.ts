@@ -29,6 +29,8 @@ const LABELS: Record<ExportableQuestionType, string> = {
   reading: '英语阅读理解汇总',
   cloze: '英语完形填空汇总',
   listening: '英语听力汇总',
+  seven_choose_five: '七选五汇总',
+  writing: '作文汇总',
 };
 
 function extension(path: string): string {
@@ -63,10 +65,12 @@ function sanitizeBlockXml(
   if (numbering) {
     const firstText = Array.from(root.getElementsByTagNameNS(W, 't'))[0];
     const escapedNumber = numbering.originalNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const prefix = new RegExp(`^(?:第\\s*)?${escapedNumber}(?:\\s*题|\\s*[.．、)）]\\s*)`);
+    const prefix = numbering.originalNumber
+      ? new RegExp(`^(?:[（(]\\s*[)）]\\s*)?(?:第\\s*)?${escapedNumber}(?:\\s*题|\\s*[.．、)）]\\s*)`)
+      : undefined;
     if (firstText) {
       const content = firstText.textContent ?? '';
-      firstText.textContent = `${numbering.outputNumber}. ${content.replace(prefix, '')}`;
+      firstText.textContent = `${numbering.outputNumber}. ${prefix ? content.replace(prefix, '') : content}`;
       firstText.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     } else {
       const paragraph = Array.from(root.getElementsByTagNameNS(W, 'p'))[0];
@@ -169,6 +173,34 @@ export async function exportCategoryDocx(
       return;
     }
     const outputNumber = question.outputNumber ?? fallbackNumber.get(question.id) ?? 1;
+
+    if (question.type === 'seven_choose_five') {
+      const subLabel = question.subType === 'dialogue_7_of_5' ? '（补全对话）' : '';
+      bodyParts.push(
+        textParagraph(
+          `七选五 ${outputNumber}${subLabel}`,
+          '<w:pPr><w:keepNext/><w:spacing w:before="320" w:after="120"/></w:pPr>',
+          '<w:rPr><w:b/><w:sz w:val="26"/></w:rPr>',
+        ),
+      );
+      renderBlocks(exam, question.startBlock, question.endBlock);
+      renderedQuestionIds.add(question.id);
+      return;
+    }
+
+    if (question.type === 'writing' && !question.originalNumber) {
+      bodyParts.push(
+        textParagraph(
+          `作文 ${outputNumber}`,
+          '<w:pPr><w:keepNext/><w:spacing w:before="320" w:after="120"/></w:pPr>',
+          '<w:rPr><w:b/><w:sz w:val="26"/></w:rPr>',
+        ),
+      );
+      renderBlocks(exam, question.startBlock, question.endBlock);
+      renderedQuestionIds.add(question.id);
+      return;
+    }
+
     for (const [index, block] of exam.blocks.slice(question.startBlock, question.endBlock).entries()) {
       bodyParts.push(
         sanitizeBlockXml(
@@ -209,17 +241,38 @@ export async function exportCategoryDocx(
   }
 
   const mappedAnswers = answers.filter((answer) => answer.questionId && questionById.has(answer.questionId));
-  const answerByQuestionId = new Map(mappedAnswers.map((answer) => [answer.questionId!, answer]));
+  const answersByQuestionId = new Map<string, AnswerItem[]>();
+  for (const answer of mappedAnswers) {
+    const list = answersByQuestionId.get(answer.questionId!) ?? [];
+    list.push(answer);
+    answersByQuestionId.set(answer.questionId!, list);
+  }
   const stripAnswerNumber = (answer: AnswerItem): string => {
     if (!answer.originalNumber) return answer.text;
     const escapedNumber = answer.originalNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return answer.text.replace(new RegExp(`^${escapedNumber}\\s*[.、)）]\\s*`), '');
   };
   const renderAnswer = (question: ClassifiedQuestion) => {
-    const answer = answerByQuestionId.get(question.id);
-    if (!answer) return;
+    const list = answersByQuestionId.get(question.id);
+    if (!list || list.length === 0) return;
     const outputNumber = question.outputNumber ?? fallbackNumber.get(question.id) ?? 1;
-    bodyParts.push(textParagraph(`${outputNumber}. ${stripAnswerNumber(answer)}`));
+    if (question.type === 'seven_choose_five') {
+      bodyParts.push(groupSubheading(`七选五 ${outputNumber}`));
+      for (const answer of list) {
+        bodyParts.push(textParagraph(answer.text));
+      }
+      return;
+    }
+    if (question.type === 'writing') {
+      bodyParts.push(groupSubheading(`作文 ${outputNumber}`));
+      for (const answer of list) {
+        for (const line of stripAnswerNumber(answer).split('\n')) {
+          if (line.trim()) bodyParts.push(textParagraph(line));
+        }
+      }
+      return;
+    }
+    bodyParts.push(textParagraph(`${outputNumber}. ${stripAnswerNumber(list[0])}`));
   };
   if (mappedAnswers.length > 0) {
     bodyParts.push(sectionHeading('答案与解析'));
@@ -228,7 +281,7 @@ export async function exportCategoryDocx(
         const groupQuestions = group.questionIds
           .map((id) => questionById.get(id))
           .filter((question): question is ClassifiedQuestion => Boolean(question));
-        if (!groupQuestions.some((question) => answerByQuestionId.has(question.id))) continue;
+        if (!groupQuestions.some((question) => answersByQuestionId.has(question.id))) continue;
         bodyParts.push(groupSubheading(groupLabel(type, groupIndex)));
         for (const question of groupQuestions) renderAnswer(question);
       }
