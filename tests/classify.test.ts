@@ -30,6 +30,11 @@ describe('classifyQuestion', () => {
     expect(result.reason).toContain('栏目');
   });
 
+  test('preserves passage exercise metadata when classifying a word bank material group', () => {
+    const result = classifyQuestion({ ...draft('fill'), isPassageExercise: true }, blocks('word bank and passage text'));
+    expect(result).toMatchObject({ type: 'fill', isPassageExercise: true });
+  });
+
   test.each([
     ['A. 红 B. 黄 C. 蓝 D. 绿', 'choice'],
     ['请在横线 ______ 上填入合适的数', 'fill'],

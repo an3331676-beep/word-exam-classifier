@@ -8,6 +8,16 @@ import { renumberAllTypes } from './renumber';
 import { segmentExam } from './segment';
 import { associateListeningTranscripts, parseListeningTranscripts } from './transcripts';
 
+function deduplicateReviewItems(items: ReviewItem[]): ReviewItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = JSON.stringify([item.sourceId, item.startBlock, item.endBlock, item.reason]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 export async function importBatch(files: Iterable<UploadLike>): Promise<BatchResult> {
   const exams: BatchResult['exams'] = [];
   const questions: BatchResult['questions'] = [];
@@ -81,7 +91,7 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
     answers: associated.answers,
     transcripts: associatedTranscripts.transcripts,
     numberingByType: numbered.numberingByType,
-    reviewItems,
+    reviewItems: deduplicateReviewItems(reviewItems),
     fileErrors,
   };
 }

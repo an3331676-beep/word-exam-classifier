@@ -174,6 +174,19 @@ export async function exportCategoryDocx(
     }
     const outputNumber = question.outputNumber ?? fallbackNumber.get(question.id) ?? 1;
 
+    if (question.type === 'fill' && question.isPassageExercise) {
+      bodyParts.push(
+        textParagraph(
+          `词汇填空 ${outputNumber}（${exam.source.fileName}）`,
+          '<w:pPr><w:keepNext/><w:spacing w:before="320" w:after="120"/></w:pPr>',
+          '<w:rPr><w:b/><w:sz w:val="26"/></w:rPr>',
+        ),
+      );
+      renderBlocks(exam, question.startBlock, question.endBlock);
+      renderedQuestionIds.add(question.id);
+      return;
+    }
+
     if (question.type === 'seven_choose_five') {
       const subLabel = question.subType === 'dialogue_7_of_5' ? '（补全对话）' : '';
       bodyParts.push(

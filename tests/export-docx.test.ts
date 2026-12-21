@@ -157,4 +157,43 @@ describe('exportCategoryDocx', () => {
     expect(exported.questionCount).toBe(3);
     expect(exported.warnings).toEqual([]);
   });
+
+  test('exports word bank fill as one material group without injecting a number into its prompt', async () => {
+    const bytes = await createDocxFixture([
+      { text: '四、选词填空' },
+      { text: '从方框中所给的词中选最恰当的一个，并用其适当形式填空。' },
+      { kind: 'table', text: 'bright | careful | decide' },
+      {
+        text: '24. The year was 2024. Tom felt ______ about his decision.',
+        image: { relationshipId: 'rId5', fileName: 'fill-image.png', bytes: new Uint8Array([3, 5, 8]) },
+      },
+      { text: '25. He answered ______ and smiled.' },
+      { text: '五、阅读理解' },
+      { text: '54. What did Tom do?' },
+    ]);
+    const result = await importBatch([{
+      name: '余江英语卷.docx',
+      arrayBuffer: async () => new Uint8Array(bytes).buffer,
+    }]);
+    const fillQuestion = result.questions.find((question) => question.type === 'fill');
+    expect(fillQuestion).toMatchObject({ isPassageExercise: true, startBlock: 1, endBlock: 5, outputNumber: 1 });
+
+    const exported = await exportCategoryDocx('fill', result.questions, result.exams, result.groups, result.answers);
+    const zip = await JSZip.loadAsync(exported.bytes);
+    const xml = await zip.file('word/document.xml')!.async('string');
+    const text = Array.from(xml.matchAll(/<w:t(?: [^>]*)?>([^<]*)<\/w:t>/g), ([, item]) => item).join('\n');
+
+    expect(exported.questionCount).toBe(1);
+    expect(text).toContain('词汇填空 1（余江英语卷.docx）');
+    expect(text).toContain('从方框中所给的词中选最恰当的一个，并用其适当形式填空。');
+    expect(text).toContain('bright | careful | decide');
+    expect(text).toContain('The year was 2024. Tom felt ______ about his decision.');
+    expect(text).toContain('He answered ______ and smiled.');
+    expect(text).not.toContain('1. 从方框中所给');
+    expect(xml).toMatch(/<w:tbl(?: [^>]*)?>.*bright \| careful \| decide.*<\/w:tbl>/);
+    const mediaFiles = Object.keys(zip.files).filter((path) => path.startsWith('word/media/') && !zip.files[path].dir);
+    expect(mediaFiles).toHaveLength(1);
+    expect(await zip.file(mediaFiles[0])!.async('uint8array')).toEqual(new Uint8Array([3, 5, 8]));
+    expect(xml).toMatch(/(?:r|ns\d+):embed="rIdImage1"/);
+  });
 });

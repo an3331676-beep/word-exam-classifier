@@ -12,6 +12,7 @@ import type {
   ListeningTranscript,
   ParsedExam,
   QuestionGroup,
+  ReviewItem,
   QuestionType,
   UploadLike,
 } from './exams/model';
@@ -77,6 +78,22 @@ function bytesToBlob(resource: DocumentResource): Blob {
     resource.bytes.byteOffset + resource.bytes.byteLength,
   ) as ArrayBuffer;
   return new Blob([buffer], { type: resource.contentType });
+}
+
+function uniqueReviewItems(items: ReviewItem[]): ReviewItem[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = JSON.stringify([item.sourceId, item.startBlock, item.endBlock, item.reason]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function countPassageBlanks(question: ClassifiedQuestion, exam: ParsedExam | undefined): number {
+  if (!exam) return 0;
+  const text = exam.blocks.slice(question.startBlock, question.endBlock).map((block) => block.text).join('\n');
+  return [...text.matchAll(/(?:[（(]\s*\d{1,3}\s*[)）]\s*_{3,}|_{3,}\s*\d{1,3}\s*_{3,}|[（(]\s*\d{1,3}\s*[)）]|_{3,}|＿{3,}|（\s*）|\(\s*\))/g)].length;
 }
 
 export function createExamApp(root: HTMLElement, overrides: Partial<AppServices> = {}) {
@@ -176,7 +193,18 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
 
   const renderSummary = () => {
     const currentCounts = counts();
-    const reviewCount = currentCounts.unknown + (result?.reviewItems.length ?? 0);
+    const reviewCount = uniqueReviewItems(result?.reviewItems ?? []).length;
+    const fillPassageGroups = questions.filter((question) => question.type === 'fill' && question.isPassageExercise);
+    const fillPassageBlanks = fillPassageGroups.reduce(
+      (total, question) => total + countPassageBlanks(question, examById(question.sourceId)),
+      0,
+    );
+    const metricValue = (type: QuestionType) => {
+      if (type !== 'fill' || fillPassageGroups.length === 0) return String(currentCounts[type]);
+      const ordinaryFillCount = currentCounts.fill - fillPassageGroups.length;
+      const materialSummary = `${fillPassageGroups.length}组 / ${fillPassageBlanks}空`;
+      return ordinaryFillCount > 0 ? `${materialSummary} + ${ordinaryFillCount}题` : materialSummary;
+    };
     return `
       <section class="workspace-head">
         <div>
@@ -194,7 +222,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
         ${selectableTypes
           .map(
             (item) => `<button class="metric-card metric-${item.value}${selectedType === item.value ? ' is-selected' : ''}" data-select-type="${item.value}" data-count="${item.value}">
-              <span>${item.label}</span><strong>${currentCounts[item.value]}</strong>
+              <span>${item.label}</span><strong class="${item.value === 'fill' && fillPassageGroups.length ? 'metric-composite' : ''}">${metricValue(item.value)}</strong>
             </button>`,
           )
           .join('')}
@@ -214,9 +242,11 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     const subTypeChip = question.type === 'seven_choose_five' && question.subType
       ? `<span class="source-chip">${question.subType === 'dialogue_7_of_5' ? '补全对话' : '阅读七选五'}</span>`
       : '';
-    const originalNumberChip = question.originalNumber
-      ? `<span class="source-chip">原题 ${escapeHtml(question.originalNumber)}</span>`
-      : '<span class="source-chip">无原题号</span>';
+    const originalNumberChip = question.isPassageExercise
+      ? '<span class="source-chip">整段词汇填空 / 材料组</span>'
+      : question.originalNumber
+        ? `<span class="source-chip">原题 ${escapeHtml(question.originalNumber)}</span>`
+        : '<span class="source-chip">无原题号</span>';
     return `
       <article class="question-card type-${question.type}" data-question-id="${escapeHtml(question.id)}" data-question-type="${question.type}">
         <header class="question-meta">
@@ -306,7 +336,7 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
   };
 
   const renderReviewItems = () => {
-    const items = result?.reviewItems ?? [];
+    const items = uniqueReviewItems(result?.reviewItems ?? []);
     if (!items.length) return '';
     return `<details class="review-panel" open>
       <summary><span>边界与缺失线索</span><b>${items.length}</b></summary>
@@ -314,8 +344,11 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
         ${items
           .map((item) => {
             const exam = examById(item.sourceId);
+            const previewBlocks = exam?.blocks.slice(item.startBlock, item.endBlock).slice(0, 3) ?? [];
             return `<div class="review-item">
-              <div><strong>${escapeHtml(exam?.source.fileName ?? item.sourceId)}</strong><p>${escapeHtml(item.reason)}</p></div>
+              <div><strong>${escapeHtml(exam?.source.fileName ?? item.sourceId)}</strong><p>${escapeHtml(item.reason)}</p>
+                <div class="review-preview" aria-label="原始段落预览">${previewBlocks.map((block) => renderBlock(exam!, block.index)).join('')}${item.endBlock - item.startBlock > previewBlocks.length ? '<small>预览前三段</small>' : ''}</div>
+              </div>
               <button data-action="promote-review" data-review-id="${escapeHtml(item.id)}">作为一道题加入</button>
             </div>`;
           })
@@ -341,12 +374,21 @@ export function createExamApp(root: HTMLElement, overrides: Partial<AppServices>
     const matchedAnswerCount = questions.filter(
       (question) => question.type === selectedType && Boolean(question.answerId || question.answerIds?.length),
     ).length;
+    const fillMaterialGroups = questions.filter((question) => question.type === 'fill' && question.isPassageExercise);
+    const fillMaterialBlankCount = fillMaterialGroups.reduce(
+      (total, question) => total + countPassageBlanks(question, examById(question.sourceId)),
+      0,
+    );
+    const ordinaryFillCount = counts().fill - fillMaterialGroups.length;
+    const fillCountLabel = selectedType === 'fill' && fillMaterialGroups.length
+      ? `${fillMaterialGroups.length}组 / ${fillMaterialBlankCount}空${ordinaryFillCount > 0 ? ` + ${ordinaryFillCount}题` : ''}`
+      : `${counts()[selectedType]} 题`;
     return `
     <aside class="export-panel">
       <div><span class="eyebrow">输出汇总</span><h2>导出${TYPE_LABELS[selectedType]}</h2><p>文章只保留一次，小题从 1 连续编号；已匹配的答案解析统一置于文末。${selectedType === 'listening' ? '已匹配的听力原文置于答案解析之后。' : ''}</p></div>
       <div class="answer-match-summary"><span>已匹配答案</span><b>${matchedAnswerCount} / ${counts()[selectedType]}</b></div>
       ${transcriptSummary}
-      <div class="export-row"><span><b>${TYPE_LABELS[selectedType]}</b><small>${counts()[selectedType]} 题</small></span><button data-export="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>导出 Word</button><button class="ghost-button" data-print="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>打印 PDF</button></div>
+      <div class="export-row"><span><b>${TYPE_LABELS[selectedType]}</b><small>${fillCountLabel}</small></span><button data-export="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>导出 Word</button><button class="ghost-button" data-print="${selectedType}" ${counts()[selectedType] ? '' : 'disabled'}>打印 PDF</button></div>
       ${exportMessage ? `<p class="export-message" role="status">${escapeHtml(exportMessage)}</p>` : ''}
     </aside>
     `;

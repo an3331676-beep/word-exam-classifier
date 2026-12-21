@@ -7,15 +7,16 @@ interface PassageMarker {
 }
 
 function normalized(text: string): string {
-  return text.replace(/\s+/g, ' ').trim();
+  return text.normalize('NFKC').replace(/\s+/g, ' ').trim();
 }
 
-export function detectPassageLabel(text: string): string | undefined {
+export function detectPassageLabel(text: string, allowBareLetter = false): string | undefined {
   const value = normalized(text);
   if (value.length > 40) return undefined;
   if (/^(?:Passage|Text)\s+[A-Z0-9一二三四五六七八九十]+(?:\s*[:：.-])?$/i.test(value)) return value;
   if (/^第\s*[一二三四五六七八九十0-9]+\s*篇(?:\s*[:：.-])?$/.test(value)) return value;
   if (/^[A-ZＡ-Ｚ]\s*篇(?:\s*[:：.-])?$/i.test(value)) return value;
+  if (allowBareLetter && /^[A-D]$/i.test(value)) return value.toUpperCase();
   return undefined;
 }
 
@@ -48,7 +49,7 @@ function groupType(
   const markers: PassageMarker[] = exam.blocks
     .filter((block) => block.index > sectionStart && block.index <= questions.at(-1)!.startBlock)
     .flatMap((block) => {
-      const label = detectPassageLabel(block.text);
+      const label = detectPassageLabel(block.text, true);
       return label ? [{ index: block.index, label }] : [];
     });
 

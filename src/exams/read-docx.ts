@@ -31,6 +31,37 @@ const CONTENT_TYPES: Record<string, string> = {
   tiff: 'image/tiff',
 };
 
+const MAX_COMPRESSED_DOCX_BYTES = 100 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 10_000;
+const MAX_UNCOMPRESSED_ENTRY_BYTES = 32 * 1024 * 1024;
+const MAX_UNCOMPRESSED_DOCX_BYTES = 128 * 1024 * 1024;
+
+function validateArchiveLimits(zip: JSZip): void {
+  const entries = Object.values(zip.files);
+  if (entries.length > MAX_ARCHIVE_ENTRIES) {
+    throw new Error(`压缩包条目过多（${entries.length} 个），拒绝读取`);
+  }
+
+  let totalUncompressedSize = 0;
+  for (const entry of entries) {
+    if (entry.dir) continue;
+    // JSZip records this central-directory size before any entry is decompressed.
+    const uncompressedSize = (entry as JSZip.JSZipObject & {
+      _data?: { uncompressedSize?: number };
+    })._data?.uncompressedSize;
+    if (!Number.isSafeInteger(uncompressedSize) || uncompressedSize! < 0) {
+      throw new Error('压缩包条目大小无法验证，拒绝读取');
+    }
+    if (uncompressedSize! > MAX_UNCOMPRESSED_ENTRY_BYTES) {
+      throw new Error('压缩包单个文件展开后超过 32 MiB，拒绝读取');
+    }
+    totalUncompressedSize += uncompressedSize!;
+    if (totalUncompressedSize > MAX_UNCOMPRESSED_DOCX_BYTES) {
+      throw new Error('压缩包展开后超过 128 MiB，拒绝读取');
+    }
+  }
+}
+
 function normalizePackagePath(path: string): string {
   const parts: string[] = [];
   for (const part of path.replaceAll('\\', '/').split('/')) {
@@ -172,7 +203,11 @@ async function locateMainDocument(zip: JSZip): Promise<string> {
 
 export async function readDocx(bytes: Uint8Array, source: ExamSource): Promise<ParsedExam> {
   try {
+    if (bytes.byteLength > MAX_COMPRESSED_DOCX_BYTES) {
+      throw new Error('压缩包超过 100 MiB，拒绝读取');
+    }
     const zip = await JSZip.loadAsync(bytes);
+    validateArchiveLimits(zip);
     const documentPath = await locateMainDocument(zip);
     const documentFile = zip.file(documentPath);
     if (!documentFile) throw new Error('缺少正文');

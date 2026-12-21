@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { describe, expect, test } from 'vitest';
 import { readDocx } from '../src/exams/read-docx';
 import { createDocxFixture, source } from './helpers/docx-fixture';
@@ -37,6 +38,16 @@ describe('readDocx', () => {
 
     await expect(readDocx(new Uint8Array([9, 8, 7]), source('bad', '损坏.docx'))).rejects.toThrow(
       '无法读取“损坏.docx”',
+    );
+  });
+
+  test('rejects a small ZIP whose document entry expands beyond the safety limit', async () => {
+    const zip = new JSZip();
+    zip.file('word/document.xml', 'x'.repeat(32 * 1024 * 1024 + 1));
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+
+    await expect(readDocx(bytes, source('oversized', '展开过大的试卷.docx'))).rejects.toThrow(
+      '压缩包单个文件展开后超过 32 MiB，拒绝读取',
     );
   });
 });
