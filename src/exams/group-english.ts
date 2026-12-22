@@ -1,5 +1,5 @@
 import { isPassageQuestionType } from './model';
-import type { ClassifiedQuestion, PassageQuestionType, ParsedExam, QuestionGroup } from './model';
+import type { ClassifiedQuestion, PassageQuestionType, ParsedExam, QuestionGroup, ReviewItem } from './model';
 
 interface PassageMarker {
   index: number;
@@ -93,10 +93,40 @@ function groupType(
   return groups;
 }
 
+function missingReadingNumberReviews(exam: ParsedExam, questions: ClassifiedQuestion[]): ReviewItem[] {
+  const numberedQuestions = questions
+    .filter((question) => question.sourceId === exam.source.id
+      && question.type === 'reading'
+      && /^\d{1,3}$/.test(question.originalNumber))
+    .sort((a, b) => Number(a.originalNumber) - Number(b.originalNumber));
+  const reviewItems: ReviewItem[] = [];
+
+  for (let index = 1; index < numberedQuestions.length; index += 1) {
+    const previous = numberedQuestions[index - 1];
+    const next = numberedQuestions[index];
+    const previousNumber = Number(previous.originalNumber);
+    const nextNumber = Number(next.originalNumber);
+    if (nextNumber <= previousNumber + 1) continue;
+
+    for (let missingNumber = previousNumber + 1; missingNumber < nextNumber; missingNumber += 1) {
+      const previousContextBlock = Math.max(previous.startBlock, previous.endBlock - 1);
+      reviewItems.push({
+        id: `${exam.source.id}:reading-gap:${previous.id}:${next.id}:${missingNumber}`,
+        sourceId: exam.source.id,
+        startBlock: Math.min(previousContextBlock, next.startBlock),
+        endBlock: Math.max(previous.endBlock, next.startBlock + 1),
+        reason: `原卷题号疑似缺失${missingNumber}`,
+      });
+    }
+  }
+
+  return reviewItems;
+}
+
 export function groupEnglishQuestions(
   exam: ParsedExam,
   questions: ClassifiedQuestion[],
-): { groups: QuestionGroup[]; questions: ClassifiedQuestion[] } {
+): { groups: QuestionGroup[]; questions: ClassifiedQuestion[]; reviewItems: ReviewItem[] } {
   const outputQuestions = questions.map((question) => ({ ...question, issues: [...question.issues] }));
   const questionById = new Map(outputQuestions.map((question) => [question.id, question]));
   const passageTypes = outputQuestions
@@ -104,5 +134,6 @@ export function groupEnglishQuestions(
     .filter(isPassageQuestionType);
   const types = [...new Set(passageTypes)];
   const groups = types.flatMap((type) => groupType(exam, outputQuestions, type, questionById));
-  return { groups, questions: outputQuestions };
+  const reviewItems = missingReadingNumberReviews(exam, outputQuestions);
+  return { groups, questions: outputQuestions, reviewItems };
 }

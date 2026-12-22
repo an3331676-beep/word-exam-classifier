@@ -55,6 +55,26 @@ describe('importBatch', () => {
     expect(result.questions[0].answerId).toBe(result.answers[0].id);
   });
 
+  test('reports a missing reading question number without adding a placeholder question', async () => {
+    const reading = await createDocxFixture([
+      { text: '四、阅读理解' },
+      { text: 'A' },
+      { text: 'An article about spring.' },
+      { text: '67. What season is it?' },
+      { text: 'A. Spring B. Summer C. Autumn D. Winter' },
+      { text: '69. Which month comes next?' },
+      { text: 'A. May B. June C. July D. August' },
+    ]);
+
+    const result = await importBatch([upload('缺题号阅读卷.docx', reading)]);
+
+    expect(result.questions.map((item) => item.originalNumber)).toEqual(['67', '69']);
+    expect(result.reviewItems).toContainEqual(expect.objectContaining({
+      sourceId: result.exams[0].source.id,
+      reason: '原卷题号疑似缺失68',
+    }));
+  });
+
   test('continues listening group and question order across uploaded documents', async () => {
     const firstPrompt = '听下面一段对话，回答第1至2题';
     const secondPrompt = '听下面一段独白，回答第6至7题';

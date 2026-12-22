@@ -67,6 +67,7 @@ export async function importBatch(files: Iterable<UploadLike>): Promise<BatchRes
         }
       }
       const passageGrouped = groupEnglishQuestions(exam, examQuestions);
+      reviewItems.push(...passageGrouped.reviewItems);
       const listeningGrouped = groupListeningQuestions(exam, passageGrouped.questions);
       questions.push(...listeningGrouped.questions);
       groups.push(...[...passageGrouped.groups, ...listeningGrouped.groups]
