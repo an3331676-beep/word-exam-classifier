@@ -63,14 +63,24 @@ function sanitizeBlockXml(
     }
   }
   if (numbering) {
-    const firstText = Array.from(root.getElementsByTagNameNS(W, 't'))[0];
+    const textNodes = Array.from(root.getElementsByTagNameNS(W, 't'));
+    const firstText = textNodes[0];
     const escapedNumber = numbering.originalNumber.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const prefix = numbering.originalNumber
-      ? new RegExp(`^(?:[（(]\\s*[)）]\\s*)?(?:第\\s*)?${escapedNumber}(?:\\s*题|\\s*[.．、)）]\\s*)`)
+      ? new RegExp(`^(?:[（(]\\s*[)）]\\s*)?(?:第\\s*)?${escapedNumber}(?:\\s*题|\\s*[.．、)）]\\s*|\\s+(?=[A-Z(]))`)
       : undefined;
     if (firstText) {
-      const content = firstText.textContent ?? '';
-      firstText.textContent = `${numbering.outputNumber}. ${prefix ? content.replace(prefix, '') : content}`;
+      const content = textNodes.map((text) => text.textContent ?? '').join('');
+      const matchedPrefix = prefix?.exec(content)?.[0] ?? '';
+      let remainingPrefixLength = matchedPrefix.length;
+      for (const text of textNodes) {
+        if (remainingPrefixLength === 0) break;
+        const value = text.textContent ?? '';
+        const removedLength = Math.min(remainingPrefixLength, value.length);
+        text.textContent = value.slice(removedLength);
+        remainingPrefixLength -= removedLength;
+      }
+      firstText.textContent = `${numbering.outputNumber}. ${firstText.textContent ?? ''}`;
       firstText.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
     } else {
       const paragraph = Array.from(root.getElementsByTagNameNS(W, 'p'))[0];

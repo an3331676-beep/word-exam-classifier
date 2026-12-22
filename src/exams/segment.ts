@@ -419,7 +419,10 @@ export function segmentExam(exam: ParsedExam): SegmentResult {
 
     if (!section && PREFACE_INSTRUCTION_RE.test(normalize(block.text))) continue;
 
-    const number = mainQuestionNumber(block, section?.type === 'listening');
+    const number = mainQuestionNumber(
+      block,
+      section?.type === 'listening' || section?.type === 'reading',
+    );
     if (number) {
       closeCurrent(block.index);
       closeUnassigned(block.index, true);
