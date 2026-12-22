@@ -84,6 +84,53 @@ describe('exportCategoryDocx', () => {
     expect(documentXml).not.toContain('<w:numId');
   });
 
+  test('detects and renumbers a reading question whose number is followed by a bare space', async () => {
+    const bytes = await createDocxFixture([
+      { text: '四、阅读理解' },
+      { text: 'Passage A' },
+      { text: 'A short article about butterflies.' },
+      { text: '67. When do the butterflies lay eggs?' },
+      { text: 'A. In spring. B. In summer. C. In autumn. D. In winter.' },
+      { text: '68 What’s Paragraph 3 mainly about?' },
+      { text: 'A. Fantastic facts. B. The plant. C. Their environment. D. Scientists’ puzzle.' },
+      { text: '69. What does “mysteries” mean?' },
+      { text: 'A. Clear facts. B. Interesting things. C. Awful things. D. Unknown facts.' },
+    ]);
+    const result = await importBatch([{
+      name: '余干阅读卷.docx',
+      arrayBuffer: async () => new Uint8Array(bytes).buffer,
+    }]);
+    const readingQuestions = result.questions.filter((question) => question.type === 'reading');
+
+    expect(readingQuestions.map((question) => question.originalNumber)).toEqual(['67', '68', '69']);
+    expect(readingQuestions.map((question) => question.outputNumber)).toEqual([1, 2, 3]);
+    expect(result.reviewItems.some((item) => item.reason === '原卷题号疑似缺失68')).toBe(false);
+    const question68 = readingQuestions.find((question) => question.originalNumber === '68')!;
+    const question68Block = result.exams[0].blocks[question68.startBlock];
+    question68Block.xml = question68Block.xml.replace(
+      '<w:t>68 What’s Paragraph 3 mainly about?</w:t>',
+      '<w:t>68</w:t></w:r><w:r><w:t xml:space="preserve"> What’s Paragraph 3 mainly about?</w:t>',
+    );
+
+    const exported = await exportCategoryDocx(
+      'reading',
+      result.questions,
+      result.exams,
+      result.groups,
+      result.answers,
+    );
+    const parsed = await readDocx(exported.bytes, source('reading-export', '阅读汇总.docx'));
+    const numberedQuestions = parsed.blocks
+      .map((block) => block.text)
+      .filter((text) => /^\d+\.\s/.test(text));
+
+    expect(numberedQuestions).toEqual([
+      '1. When do the butterflies lay eggs?',
+      '2. What’s Paragraph 3 mainly about?',
+      '3. What does “mysteries” mean?',
+    ]);
+  });
+
   test('exports listening groups with continuous numbers and transcripts after answers', async () => {
     const firstPrompt = '听下面一段对话，回答第6至7题';
     const secondPrompt = '听下面一段独白，回答第12题';
