@@ -36,7 +36,7 @@ describe('renumberQuestions', () => {
   test('builds independent number sequences for all five export types', () => {
     const input = [
       question('a-c', 'choice', '8'),
-      question('a-f', 'fill', '9'),
+      { ...question('a-f', 'fill', ''), isPassageExercise: true },
       question('a-r', 'reading', '21'),
       question('a-l', 'listening', '3'),
       question('a-z', 'cloze', '31'),
@@ -49,6 +49,7 @@ describe('renumberQuestions', () => {
 
     expect(result.numberingByType.choice?.map((item) => item.value)).toEqual([1, 2]);
     expect(result.numberingByType.fill?.map((item) => item.value)).toEqual([1]);
+    expect(result.questions.find((item) => item.id === 'a-f')?.isPassageExercise).toBe(true);
     expect(result.numberingByType.reading?.map((item) => item.value)).toEqual([1, 2]);
     expect(result.numberingByType.cloze?.map((item) => item.value)).toEqual([1]);
     expect(result.numberingByType.listening?.map((item) => item.value)).toEqual([1, 2]);

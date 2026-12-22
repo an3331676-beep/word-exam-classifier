@@ -78,6 +78,7 @@ h1, h2, p { margin-top: 0; }
 .metric-card { min-height: 118px; padding: 20px; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); text-align: left; cursor: pointer; }
 .metric-card span { display: block; color: var(--muted); font-size: 13px; }
 .metric-card strong { display: block; margin-top: 16px; font: 700 42px/1 'Source Serif 4', serif; }
+.metric-card strong.metric-composite { font: 700 17px/1.4 'Source Sans 3', sans-serif; }
 .metric-choice { border-top: 4px solid var(--orange); }
 .metric-fill { border-top: 4px solid var(--green); }
 .metric-solution { border-top: 4px solid var(--blue); }
@@ -98,6 +99,11 @@ h1, h2, p { margin-top: 0; }
 .review-list { padding: 0 14px 14px; }
 .review-item { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 13px 4px; border-top: 1px solid #e7d797; }
 .review-item p { margin: 4px 0 0; color: #6e6445; font-size: 13px; }
+.review-preview { max-height: 180px; margin-top: 8px; overflow: auto; border-left: 2px solid #e7d797; padding-left: 8px; }
+.review-preview .preview-block { padding-left: 12px; }
+.review-preview .preview-block p { margin-bottom: 6px; font-size: 12px; }
+.review-preview .question-image { max-height: 100px; }
+.review-preview small { color: var(--muted); font-size: 11px; }
 .review-item button { flex: 0 0 auto; border: 1px solid #8d7e4f; border-radius: 999px; background: transparent; padding: 8px 12px; cursor: pointer; }
 .question-list { display: grid; gap: 12px; margin-top: 12px; }
 .question-card { border: 1px solid var(--line); border-left: 5px solid var(--orange); border-radius: 18px; background: var(--paper); overflow: hidden; }

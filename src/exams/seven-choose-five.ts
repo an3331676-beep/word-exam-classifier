@@ -56,11 +56,20 @@ export function extractSevenChooseFiveMetadata(
     }
   }
 
-  const optionLabels: string[] = [];
+  const optionLabels = new Set<string>();
   for (const match of fullText.matchAll(/(?:^|\n|\s)([A-G])\s*[.．、)）]\s*[A-Za-z]/g)) {
-    const label = match[1];
-    if (!optionLabels.includes(label)) optionLabels.push(label);
+    optionLabels.add(match[1]);
   }
+
+  const bareOptionLabels = [...fullText.matchAll(/(?:^|\n)\s*([A-G])\s+[A-Za-z]/g)].map((match) => match[1]);
+  const allBareLabels = new Set(bareOptionLabels);
+  for (const label of allBareLabels) {
+    const letter = label.charCodeAt(0);
+    const hasAnchoredNeighbor = optionLabels.has(String.fromCharCode(letter - 1))
+      && optionLabels.has(String.fromCharCode(letter + 1));
+    if (hasAnchoredNeighbor || allBareLabels.size >= 5) optionLabels.add(label);
+  }
+  const orderedOptionLabels = [...optionLabels].sort((a, b) => a.localeCompare(b));
 
   const textboxOptionCount = blocks.reduce((sum, block) => sum + countTextboxParagraphs(block.xml), 0);
   const issues: string[] = [];
@@ -72,17 +81,17 @@ export function extractSevenChooseFiveMetadata(
     issues.push(`七选五空位数量异常（检测到 ${slotNumbers.length} 个，预期 5 个），请核对`);
   }
 
-  const effectiveOptionCount = optionLabels.length > 0 ? optionLabels.length : textboxOptionCount;
+  const effectiveOptionCount = orderedOptionLabels.length > 0 ? orderedOptionLabels.length : textboxOptionCount;
   if (effectiveOptionCount !== 7) {
     issues.push(`七选五候选项数量异常（检测到 ${effectiveOptionCount} 个，预期 7 个），请核对`);
-  } else if (optionLabels.length === 0 && textboxOptionCount === 7) {
+  } else if (orderedOptionLabels.length === 0 && textboxOptionCount === 7) {
     issues.push('候选项位于文本框自动编号内，请核对 A–G 顺序');
   }
 
   return {
     subType,
     slotNumbers,
-    optionLabels,
+    optionLabels: orderedOptionLabels,
     textboxOptionCount,
     issues,
   };

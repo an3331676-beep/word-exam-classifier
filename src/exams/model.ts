@@ -21,7 +21,7 @@ export const isEnglishQuestionType = (
 ): type is EnglishQuestionType => isPassageQuestionType(type) || type === 'listening';
 
 export const isStandaloneBlockQuestionType = (
-  type: QuestionType,
+  type: SectionType,
 ): type is StandaloneBlockQuestionType => type === 'seven_choose_five' || type === 'writing';
 
 export interface ExamSource {
@@ -70,6 +70,7 @@ export interface QuestionDraft {
   sectionType?: SectionType;
   subType?: SevenChooseFiveSubType;
   slotNumbers?: string[];
+  isPassageExercise?: boolean;
   optionLabels?: string[];
   textboxOptionCount?: number;
   startBlock: number;

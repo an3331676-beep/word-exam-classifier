@@ -85,6 +85,20 @@ describe('listening groups', () => {
     expect(result.reviewItems[0].reason).toContain('听力材料标记');
   });
 
+  test('keeps explicit listening directions as material without a missing-marker review', () => {
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, 'A) 请听下面5段对话，每段对话读两遍。'),
+      block(2, '此处可播放相关音频'),
+      block(3, '1. First question'),
+      block(4, '2. Second question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 3, 4), question('q2', '2', 4, 5)]);
+    expect(result.groups[0]).toMatchObject({ materialStartBlock: 1, materialEndBlock: 3, questionIds: ['q1', 'q2'] });
+    expect(result.groups[0].issues).toEqual([]);
+    expect(result.reviewItems).toEqual([]);
+  });
+
   test('flags overlapping question ranges for review', () => {
     const exam = examWith([
       block(0, '英语听力'),
@@ -105,6 +119,28 @@ describe('listening groups', () => {
 
   test.each(['Conversation Two', 'Talk 2:', 'Part 1'])('reads the English label %s', (text) => {
     expect(detectListeningGroupMarker(text, 2)).toEqual({ index: 2, label: text });
+  });
+
+  test('keeps a long short-answer direction as the marker for listening questions 16-20', () => {
+    const label = 'B）请听下面一段独白，根据独白内容完成五个句子，每空不超过3个单词。将答案填写到答题卡的相应位置。听独白前你将有50秒钟的时间阅读句子内容，独白读两遍。听完后，各小题给出5秒钟的作答时间，请根据所听内容完成答题卡上的答案。听力材料播放完毕后请立即停止作答。';
+    expect(label.length).toBeGreaterThan(120);
+    expect(detectListeningGroupMarker(label, 4)).toEqual({ index: 4, label });
+  });
+
+  test('carries a multi-question listening section direction into the next material group', () => {
+    const direction = 'B）请听下面4段材料。每段材料后有几个小题，从题中所给的A、B、C三个选项中选出最佳选项。';
+    const exam = examWith([
+      block(0, '英语听力'),
+      block(1, '请听第1段材料，回答第1题。'),
+      block(2, '1. First question'),
+      block(3, direction),
+      block(4, '请听第2段材料，回答第2题。'),
+      block(5, '2. Second question'),
+    ]);
+    const result = groupListeningQuestions(exam, [question('q1', '1', 2, 3), question('q2', '2', 5, 6)]);
+    expect(result.groups.map((group) => group.questionIds)).toEqual([['q1'], ['q2']]);
+    expect(result.groups[1]).toMatchObject({ materialStartBlock: 3, materialEndBlock: 5 });
+    expect(result.reviewItems).toEqual([]);
   });
 
   test('uses consecutive labels as the boundaries of single-question groups', () => {

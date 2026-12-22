@@ -191,4 +191,42 @@ describe('createExamApp', () => {
 
     expect(print).toHaveBeenCalledOnce();
   });
+
+  test('counts review items once, previews source paragraphs, and reports fill groups separately from blanks', async () => {
+    const review = {
+      id: 'review-1', sourceId: 'paper', startBlock: 0, endBlock: 1, reason: '同一段落同一原因只显示一次',
+    };
+    const materialResult: BatchResult = {
+      ...result,
+      exams: [{
+        source: { id: 'paper', fileName: '词汇卷.docx' },
+        blocks: [
+          { index: 0, kind: 'paragraph', text: '从方框内选择适当的词填空', xml: '', relationshipIds: [], hasFormula: false, issues: [] },
+          { index: 1, kind: 'table', text: 'word bank: bright, careful', xml: '', relationshipIds: [], hasFormula: false, issues: [] },
+          { index: 2, kind: 'paragraph', text: '(24) ______ and (25) ______', xml: '', relationshipIds: [], hasFormula: false, issues: [] },
+        ],
+        resources: new Map(),
+        issues: [],
+      }],
+      questions: [{
+        id: 'fill-group', sourceId: 'paper', originalNumber: '', sectionTitle: '词汇运用', sectionType: 'fill',
+        startBlock: 0, endBlock: 3, issues: [], type: 'fill', reason: '依据词库填空指令', isPassageExercise: true,
+      }],
+      reviewItems: [review, { ...review, id: 'review-duplicate' }],
+    };
+    const root = document.createElement('main');
+    createExamApp(root, { importDocuments: async () => materialResult });
+    const input = root.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, 'files', { value: [{ name: '词汇卷.docx' }] });
+    input.dispatchEvent(new Event('change'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    root.querySelector<HTMLButtonElement>('[data-select-type="fill"]')!.click();
+    expect(root.querySelector('[data-count="fill"] strong')?.textContent).toBe('1组 / 2空');
+    expect(root.querySelector('.review-total strong')?.textContent).toBe('1');
+    expect(root.querySelectorAll('.review-item')).toHaveLength(1);
+    expect(root.querySelector('.review-item')?.textContent).toContain('词汇卷.docx');
+    expect(root.querySelector('.review-preview')?.textContent).toContain('从方框内选择适当的词填空');
+    expect(root.querySelector('[data-question-id="fill-group"]')?.textContent).toContain('整段词汇填空 / 材料组');
+  });
 });

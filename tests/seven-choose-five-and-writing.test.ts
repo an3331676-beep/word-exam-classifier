@@ -6,6 +6,7 @@ import { importBatch } from '../src/exams/import-batch';
 import { isStandaloneBlockQuestionType } from '../src/exams/model';
 import { renumberAllTypes } from '../src/exams/renumber';
 import { segmentExam } from '../src/exams/segment';
+import { extractSevenChooseFiveMetadata } from '../src/exams/seven-choose-five';
 import type { Block, ParsedExam } from '../src/exams/model';
 import { createDocxFixture } from './helpers/docx-fixture';
 
@@ -32,6 +33,37 @@ const upload = (name: string, bytes: Uint8Array) => ({
 });
 
 describe('seven_choose_five and writing regression suite', () => {
+  test('counts a bare B option line among A-G candidates', () => {
+    const result = extractSevenChooseFiveMetadata([
+      block(0, '(58) _____ (59) _____ (60) _____ (61) _____ (62) _____'),
+      block(1, 'A. One'),
+      block(2, 'B There are lots of things to do and to see there.'),
+      block(3, 'C. Three'),
+      block(4, 'D. Four'),
+      block(5, 'E. Five'),
+      block(6, 'F. Six'),
+      block(7, 'G. Seven'),
+    ]);
+    expect(result.optionLabels).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G']);
+    expect(result.issues).toEqual([]);
+  });
+
+  test('does not mistake a prose line beginning with A for a missing option', () => {
+    const result = extractSevenChooseFiveMetadata([
+      block(0, '(58) _____ (59) _____ (60) _____ (61) _____ (62) _____'),
+      block(1, 'The passage continues here.'),
+      block(2, 'A new approach can save time.'),
+      block(3, 'B. Second option'),
+      block(4, 'C. Third option'),
+      block(5, 'D. Fourth option'),
+      block(6, 'E. Fifth option'),
+      block(7, 'F. Sixth option'),
+      block(8, 'G. Seventh option'),
+    ]);
+    expect(result.optionLabels).toEqual(['B', 'C', 'D', 'E', 'F', 'G']);
+    expect(result.issues).toContain('七选五候选项数量异常（检测到 6 个，预期 7 个），请核对');
+  });
+
   test('recognizes standalone block question types in model guard', () => {
     expect(isStandaloneBlockQuestionType('seven_choose_five')).toBe(true);
     expect(isStandaloneBlockQuestionType('writing')).toBe(true);
@@ -67,7 +99,7 @@ describe('seven_choose_five and writing regression suite', () => {
 
     const segmented = segmentExam(exam);
     const bySection = Object.fromEntries(
-      ['listening', 'choice', 'cloze', 'unsupported', 'reading', 'seven_choose_five', 'writing'].map((type) => [
+      ['listening', 'choice', 'cloze', 'fill', 'unsupported', 'reading', 'seven_choose_five', 'writing'].map((type) => [
         type,
         segmented.questions.filter((q) => q.sectionType === type),
       ]),
@@ -77,7 +109,9 @@ describe('seven_choose_five and writing regression suite', () => {
     expect(bySection.choice).toHaveLength(1);
     expect(bySection.choice[0].originalNumber).toBe('21');
     expect(bySection.cloze).toHaveLength(1);
-    expect(bySection.unsupported).toHaveLength(1);
+    expect(bySection.unsupported).toHaveLength(0);
+    expect(bySection.fill).toHaveLength(1);
+    expect(bySection.fill[0]).toMatchObject({ isPassageExercise: true, startBlock: 6, endBlock: 8 });
     expect(bySection.reading).toHaveLength(1);
     expect(bySection.reading[0].originalNumber).toBe('63');
     expect(bySection.seven_choose_five).toHaveLength(2);
